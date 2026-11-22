@@ -1,0 +1,123 @@
+/*
+  Localizable.strings (English)
+  TrueOversample
+
+  Copyright (c) 2026 AEAX
+  https://github.com/AEAX-Dev
+*/
+
+/* Window functions */
+"Hann" = "Hann";
+"Kaiser β=15.0" = "Kaiser β=15.0";
+"Kaiser β=22.0" = "Kaiser β=22.0";
+"Hann (Default)" = "Hann (Default)";
+"Kaiser (β=15.0)" = "Kaiser (β=15.0)";
+"Kaiser (β=22.0)" = "Kaiser (β=22.0)";
+"Hann: standard / Kaiser β=15.0: ~-144 dB (~24-bit) / Kaiser β=22.0: ~-207 dB (~32-bit / FP32)" = "Hann: standard / Kaiser β=15.0: ~-144 dB (~24-bit) / Kaiser β=22.0: ~-207 dB (~32-bit / FP32)";
+
+/* Alerts & termination */
+"Oversampling is currently in progress. Aborting will cancel processing and delete incomplete output files." = "Oversampling is currently in progress. Aborting will cancel processing and delete incomplete output files.";
+"Continue Converting" = "Continue Converting";
+"Abort and Quit" = "Abort and Quit";
+"Abort conversion and quit?" = "Abort conversion and quit?";
+"Abort and Close" = "Abort and Close";
+"Abort conversion and close window?" = "Abort conversion and close window?";
+
+/* Engine & processing errors */
+"Metal is not supported on this device" = "Metal is not supported on this device";
+"FIRFilterKernel.metal was not found. Please place it in the same directory as the binary." = "FIRFilterKernel.metal was not found. Please place it in the same directory as the binary.";
+"Invalid filter mode" = "Invalid filter mode";
+"Failed to allocate GPU output chunk buffer" = "Failed to allocate GPU output chunk buffer";
+"Failed to create GPU command queue" = "Failed to create GPU command queue";
+"Failed to create GPU command buffer" = "Failed to create GPU command buffer";
+"GPU filter processing failed (channel %ld)" = "GPU filter processing failed (channel %ld)";
+"Failed to allocate GPU NTT work buffer" = "Failed to allocate GPU NTT work buffer";
+"GPU NTT filter processing failed (channel %ld)" = "GPU NTT filter processing failed (channel %ld)";
+"Failed to prepare filter coefficients" = "Failed to prepare filter coefficients";
+"24-bit / 32-bit WAV files can only be processed in Ultimate (NTT) mode" = "24-bit / 32-bit WAV files can only be processed in Ultimate (NTT) mode";
+"Invalid WAV file sample rate" = "Invalid WAV file sample rate";
+"WAV file is empty" = "WAV file is empty";
+"Failed to allocate GPU input buffer" = "Failed to allocate GPU input buffer";
+"Failed to allocate audio buffer" = "Failed to allocate audio buffer";
+"Failed to decode WAV file" = "Failed to decode WAV file";
+"Failed to calculate NTT filter length" = "Failed to calculate NTT filter length";
+"Failed to prepare NTT filter" = "Failed to prepare NTT filter";
+"Output sample rate exceeds the WAV format limit" = "Output sample rate exceeds the WAV format limit";
+"Failed to create output file: %@" = "Failed to create output file: %@";
+"Insufficient output frame count" = "Insufficient output frame count";
+"Failed to transfer FIR filter coefficients to GPU" = "Failed to transfer FIR filter coefficients to GPU";
+
+/* Status & file list messages */
+"In: %@ → Out: %@" = "In: %@ → Out: %@";
+"Drop WAV files here or click Select" = "Drop WAV files here or click Select";
+"Stopping processing..." = "Stopping processing...";
+"Disabled due to mixed sample rates and bit depths" = "Disabled due to mixed sample rates and bit depths";
+"Disabled due to mixed sample rates" = "Disabled due to mixed sample rates";
+"Disabled due to mixed bit depths" = "Disabled due to mixed bit depths";
+"Add" = "Add";
+"Select WAV files to oversample (multiple selection allowed)" = "Select WAV files to oversample (multiple selection allowed)";
+"Added %ld file(s) (Total: %ld)" = "Added %ld file(s) (Total: %ld)";
+" · Skipped %ld non-WAV file(s)" = " · Skipped %ld non-WAV file(s)";
+"The selected file(s) are already in the list" = "The selected file(s) are already in the list";
+"Error: Only WAV files can be added" = "Error: Only WAV files can be added";
+"Target files: %ld" = "Target files: %ld";
+"Select" = "Select";
+"Select an output folder" = "Select an output folder";
+"Loading %@..." = "Loading %@...";
+"Preparing NTT filter for %@... (%@ / Taps: %ld)" = "Preparing NTT filter for %@... (%@ / Taps: %ld)";
+"Filtering & saving %@ (%@ / %ld ch)..." = "Filtering & saving %@ (%@ / %ld ch)...";
+"Error: No files selected" = "Error: No files selected";
+"Output folder selection was cancelled" = "Output folder selection was cancelled";
+"No output folder selected" = "No output folder selected";
+"Initializing GPU filter engine..." = "Initializing GPU filter engine...";
+"Generating FIR filter coefficients... (%@ / Taps: %ld)" = "Generating FIR filter coefficients... (%@ / Taps: %ld)";
+"Processing cancelled" = "Processing cancelled";
+"Processing cancelled (Completed: %ld)" = "Processing cancelled (Completed: %ld)";
+"Processing cancelled (Completed: %ld / Errors: %ld)" = "Processing cancelled (Completed: %ld / Errors: %ld)";
+"Done! Saved to: %@/%@" = "Done! Saved to: %@/%@";
+"Done! Saved %ld file(s) to %@" = "Done! Saved %ld file(s) to %@";
+"Done (Succeeded: %ld / Errors: %ld)" = "Done (Succeeded: %ld / Errors: %ld)";
+"An error occurred: %@" = "An error occurred: %@";
+
+/* Main UI controls & labels */
+"Start 8x Oversampling (%ld files)" = "Start 8x Oversampling (%ld files)";
+"Start 8x Oversampling" = "Start 8x Oversampling";
+"Drag & drop WAV files here (multiple files supported)" = "Drag & drop WAV files here (multiple files supported)";
+"Select Files..." = "Select Files...";
+"Target Files (%ld)" = "Target Files (%ld)";
+"Sort by Name" = "Sort by Name";
+"Sort files in natural filename order" = "Sort files in natural filename order";
+"Clear" = "Clear";
+"Output Folder:" = "Output Folder:";
+"Not selected (prompt on start)" = "Not selected (prompt on start)";
+"Choose..." = "Choose...";
+"Filter Taps:" = "Filter Taps:";
+"Window Function:" = "Window Function:";
+"Output Format:" = "Output Format:";
+"32-bit Int (Default)" = "32-bit Int (Default)";
+"32-bit Float" = "32-bit Float";
+"Precision / Speed:" = "Precision / Speed:";
+"Locked to Ultimate (NTT) because 24-bit / 32-bit WAV files are included" = "Locked to Ultimate (NTT) because 24-bit / 32-bit WAV files are included";
+"Direct Sum Count:" = "Direct Sum Count:";
+"2 (Segment: 16 / Highest)" = "2 (Segment: 16 / Highest)";
+"4 (Segment: 32)" = "4 (Segment: 32)";
+"8 (Segment: 64)" = "8 (Segment: 64)";
+"16 (Segment: 128)" = "16 (Segment: 128)";
+"32 (Segment: 256)" = "32 (Segment: 256)";
+"64 (Segment: 512)" = "64 (Segment: 512)";
+"128 (Segment: 1,024 / Recommended)" = "128 (Segment: 1,024 / Recommended)";
+"256 (Segment: 2,048)" = "256 (Segment: 2,048)";
+"512 (Segment: 4,096)" = "512 (Segment: 4,096)";
+"Adjacent Track Reference (Gapless):" = "Adjacent Track Reference (Gapless):";
+"Reference adjacent tracks instead of zero-padding track edges" = "Reference adjacent tracks instead of zero-padding track edges";
+"When processing multiple files, pads the start with the previous track's end and the end with the next track's start" = "When processing multiple files, pads the start with the previous track's end and the end with the next track's start";
+"Stopping..." = "Stopping...";
+"Stop Processing" = "Stop Processing";
+"Stop conversion in progress (⌘.)" = "Stop conversion in progress (⌘.)";
+"Done" = "Done";
+"Saved file: %@" = "Saved file: %@";
+"Cancelled" = "Cancelled";
+"Error" = "Error";
+"Move Up" = "Move Up";
+"Move Down" = "Move Down";
+"Remove from List" = "Remove from List";

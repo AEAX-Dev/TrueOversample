@@ -1,0 +1,123 @@
+/*
+  Localizable.strings (Japanese)
+  TrueOversample
+
+  Copyright (c) 2026 AEAX
+  https://github.com/AEAX-Dev
+*/
+
+/* Window functions */
+"Hann" = "ハン窓";
+"Kaiser β=15.0" = "カイザー窓 β=15.0";
+"Kaiser β=22.0" = "カイザー窓 β=22.0";
+"Hann (Default)" = "ハン窓 (既定)";
+"Kaiser (β=15.0)" = "カイザー窓 (β=15.0)";
+"Kaiser (β=22.0)" = "カイザー窓 (β=22.0)";
+"Hann: standard / Kaiser β=15.0: ~-144 dB (~24-bit) / Kaiser β=22.0: ~-207 dB (~32-bit / FP32)" = "ハン窓: 標準 / カイザー窓 β=15.0: 約-144dB (24bit相当) / カイザー窓 β=22.0: 約-207dB (32bit・FP32相当)";
+
+/* Alerts & termination */
+"Oversampling is currently in progress. Aborting will cancel processing and delete incomplete output files." = "現在実行中のオーバーサンプリング処理は中止され、作成途中のファイルは削除されます。";
+"Continue Converting" = "変換を続ける";
+"Abort and Quit" = "中止して終了";
+"Abort conversion and quit?" = "変換処理を中止して終了しますか？";
+"Abort and Close" = "中止して閉じる";
+"Abort conversion and close window?" = "変換処理を中止してウィンドウを閉じますか？";
+
+/* Engine & processing errors */
+"Metal is not supported on this device" = "このデバイスは Metal に対応していません";
+"FIRFilterKernel.metal was not found. Please place it in the same directory as the binary." = "FIRFilterKernel.metal が見つかりません。バイナリと同じディレクトリに配置してください。";
+"Invalid filter mode" = "不正なフィルタモードです";
+"Failed to allocate GPU output chunk buffer" = "GPU出力チャンクバッファの確保に失敗しました";
+"Failed to create GPU command queue" = "GPUコマンドキューの作成に失敗しました";
+"Failed to create GPU command buffer" = "GPUコマンドバッファの作成に失敗しました";
+"GPU filter processing failed (channel %ld)" = "GPUフィルタ処理に失敗しました (チャンネル %ld)";
+"Failed to allocate GPU NTT work buffer" = "GPU NTTワークバッファの確保に失敗しました";
+"GPU NTT filter processing failed (channel %ld)" = "GPU NTTフィルタ処理に失敗しました (チャンネル %ld)";
+"Failed to prepare filter coefficients" = "フィルタ係数の準備に失敗しました";
+"24-bit / 32-bit WAV files can only be processed in Ultimate (NTT) mode" = "24bit / 32bit WAVファイルは Ultimate (NTT) モードでのみ処理できます";
+"Invalid WAV file sample rate" = "WAVファイルのサンプリング周波数が不正です";
+"WAV file is empty" = "WAVファイルが空です";
+"Failed to allocate GPU input buffer" = "GPU入力バッファの確保に失敗しました";
+"Failed to allocate audio buffer" = "オーディオバッファの確保に失敗しました";
+"Failed to decode WAV file" = "WAVのデコードに失敗しました";
+"Failed to calculate NTT filter length" = "NTTフィルタ長の計算に失敗しました";
+"Failed to prepare NTT filter" = "NTTフィルタの準備に失敗しました";
+"Output sample rate exceeds the WAV format limit" = "出力サンプリング周波数がWAV形式の上限を超えています";
+"Failed to create output file: %@" = "出力ファイルの作成に失敗しました: %@";
+"Insufficient output frame count" = "出力フレーム数が不足しています";
+"Failed to transfer FIR filter coefficients to GPU" = "FIRフィルタ係数のGPU転送に失敗しました";
+
+/* Status & file list messages */
+"In: %@ → Out: %@" = "入力: %@ → 出力: %@";
+"Drop WAV files here or click Select" = "WAVファイルをドロップするか、選択してください";
+"Stopping processing..." = "処理を停止中...";
+"Disabled due to mixed sample rates and bit depths" = "サンプリング周波数と量子化ビット数が異なるファイルが混在しているため無効です";
+"Disabled due to mixed sample rates" = "サンプリング周波数が異なるファイルが混在しているため無効です";
+"Disabled due to mixed bit depths" = "量子化ビット数が異なるファイルが混在しているため無効です";
+"Add" = "追加";
+"Select WAV files to oversample (multiple selection allowed)" = "オーバーサンプリングするWAVファイルを選択してください（複数選択可）";
+"Added %ld file(s) (Total: %ld)" = "%ld件のファイルを追加しました (合計 %ld件)";
+" · Skipped %ld non-WAV file(s)" = "・WAV以外の%ld件はスキップ";
+"The selected file(s) are already in the list" = "選択されたファイルはすでにリストに含まれています";
+"Error: Only WAV files can be added" = "エラー: WAVファイルのみ追加可能です";
+"Target files: %ld" = "対象ファイル: %ld件";
+"Select" = "選択";
+"Select an output folder" = "出力先のフォルダを選択してください";
+"Loading %@..." = "%@ を読み込み中...";
+"Preparing NTT filter for %@... (%@ / Taps: %ld)" = "%@ 用 NTTフィルタを準備中... (%@ / タップ数: %ld)";
+"Filtering & saving %@ (%@ / %ld ch)..." = "%@ フィルタ適用・保存中 (%@ / 全%ldch)...";
+"Error: No files selected" = "エラー: ファイルが選択されていません";
+"Output folder selection was cancelled" = "出力先フォルダの選択がキャンセルされました";
+"No output folder selected" = "出力先フォルダが選択されていません";
+"Initializing GPU filter engine..." = "GPUフィルタエンジンを初期化中...";
+"Generating FIR filter coefficients... (%@ / Taps: %ld)" = "FIRフィルタ係数を生成中... (%@ / タップ数: %ld)";
+"Processing cancelled" = "処理を中止しました";
+"Processing cancelled (Completed: %ld)" = "処理を中止しました (完了: %ld件)";
+"Processing cancelled (Completed: %ld / Errors: %ld)" = "処理を中止しました (完了: %ld件 / エラー: %ld件)";
+"Done! Saved to: %@/%@" = "処理完了! 保存先: %@/%@";
+"Done! Saved %ld file(s) to %@" = "処理完了! %ld件を %@ に保存しました";
+"Done (Succeeded: %ld / Errors: %ld)" = "処理完了 (成功: %ld件 / エラー: %ld件)";
+"An error occurred: %@" = "エラーが発生しました: %@";
+
+/* Main UI controls & labels */
+"Start 8x Oversampling (%ld files)" = "8倍オーバーサンプリング開始 (%ld件)";
+"Start 8x Oversampling" = "8倍オーバーサンプリング開始";
+"Drag & drop WAV files here (multiple files supported)" = "WAV ファイルをここにドラッグ＆ドロップ（複数選択可）";
+"Select Files..." = "ファイルを選択...";
+"Target Files (%ld)" = "対象ファイル (%ld件)";
+"Sort by Name" = "名前順";
+"Sort files in natural filename order" = "ファイル名の自然順で並び替え";
+"Clear" = "クリア";
+"Output Folder:" = "出力先フォルダ:";
+"Not selected (prompt on start)" = "未選択（開始時に選択）";
+"Choose..." = "選択...";
+"Filter Taps:" = "フィルタタップ数:";
+"Window Function:" = "窓関数:";
+"Output Format:" = "出力フォーマット:";
+"32-bit Int (Default)" = "32bit Int (既定値)";
+"32-bit Float" = "32bit Float";
+"Precision / Speed:" = "処理精度 / 速度:";
+"Locked to Ultimate (NTT) because 24-bit / 32-bit WAV files are included" = "24bit / 32bit WAV が含まれるため、Ultimate (NTT) に固定されます";
+"Direct Sum Count:" = "単純足し込み回数:";
+"2 (Segment: 16 / Highest)" = "2回 (セグメント: 16 / 最高精度)";
+"4 (Segment: 32)" = "4回 (セグメント: 32)";
+"8 (Segment: 64)" = "8回 (セグメント: 64)";
+"16 (Segment: 128)" = "16回 (セグメント: 128)";
+"32 (Segment: 256)" = "32回 (セグメント: 256)";
+"64 (Segment: 512)" = "64回 (セグメント: 512)";
+"128 (Segment: 1,024 / Recommended)" = "128回 (セグメント: 1,024 / 推奨)";
+"256 (Segment: 2,048)" = "256回 (セグメント: 2,048)";
+"512 (Segment: 4,096)" = "512回 (セグメント: 4,096)";
+"Adjacent Track Reference (Gapless):" = "前後トラック参照 (ギャップレス):";
+"Reference adjacent tracks instead of zero-padding track edges" = "先頭・末尾の無音埋めの代わりに前後トラックの音声を参照";
+"When processing multiple files, pads the start with the previous track's end and the end with the next track's start" = "複数ファイル処理時、先頭は前トラックの末尾・末尾は次トラックの冒頭データで補完してフィルタリングします";
+"Stopping..." = "停止中...";
+"Stop Processing" = "処理を停止";
+"Stop conversion in progress (⌘.)" = "変換処理を途中で停止します (⌘.)";
+"Done" = "完了";
+"Saved file: %@" = "保存ファイル: %@";
+"Cancelled" = "中止";
+"Error" = "エラー";
+"Move Up" = "上へ移動";
+"Move Down" = "下へ移動";
+"Remove from List" = "リストから削除";
