@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <!-- Main UI controls & labels -->
+  <data name="DropWavHint" xml:space="preserve">
+    <value>WAV ファイルをここにドラッグ＆ドロップ（複数選択可）</value>
+  </data>
+  <data name="SelectFiles" xml:space="preserve">
+    <value>ファイルを選択...</value>
+  </data>
+  <data name="SortByName" xml:space="preserve">
+    <value>名前順</value>
+  </data>
+  <data name="SortByNameToolTip" xml:space="preserve">
+    <value>ファイル名の自然順で並び替え</value>
+  </data>
+  <data name="Add" xml:space="preserve">
+    <value>追加</value>
+  </data>
+  <data name="Clear" xml:space="preserve">
+    <value>クリア</value>
+  </data>
+  <data name="MoveUp" xml:space="preserve">
+    <value>上へ移動</value>
+  </data>
+  <data name="MoveDown" xml:space="preserve">
+    <value>下へ移動</value>
+  </data>
+  <data name="RemoveFromList" xml:space="preserve">
+    <value>リストから削除</value>
+  </data>
+  <data name="OutputFolderLabel" xml:space="preserve">
+    <value>出力先フォルダ:</value>
+  </data>
+  <data name="Choose" xml:space="preserve">
+    <value>選択...</value>
+  </data>
+  <data name="FilterTapsLabel" xml:space="preserve">
+    <value>フィルタタップ数:</value>
+  </data>
+  <data name="WindowFunctionLabel" xml:space="preserve">
+    <value>窓関数:</value>
+  </data>
+  <data name="WindowFunctionToolTip" xml:space="preserve">
+    <value>ハン窓: 標準 / カイザー窓 β=15.0: 約-144dB (24bit相当) / カイザー窓 β=18.0: 約-171dB / カイザー窓 β=22.0: 約-207dB (32bit・FP32相当)</value>
+  </data>
+  <data name="WindowHannDefault" xml:space="preserve">
+    <value>ハン窓 (既定)</value>
+  </data>
+  <data name="WindowKaiser15" xml:space="preserve">
+    <value>カイザー窓 (β=15.0)</value>
+  </data>
+  <data name="WindowKaiser18" xml:space="preserve">
+    <value>カイザー窓 (β=18.0)</value>
+  </data>
+  <data name="WindowKaiser22" xml:space="preserve">
+    <value>カイザー窓 (β=22.0)</value>
+  </data>
+  <data name="OutputFormatLabel" xml:space="preserve">
+    <value>出力フォーマット:</value>
+  </data>
+  <data name="OutputFormatInt32Default" xml:space="preserve">
+    <value>32bit Int (既定値)</value>
+  </data>
+  <data name="OutputFormatFloat32" xml:space="preserve">
+    <value>32bit Float</value>
+  </data>
+  <data name="PrecisionSpeedLabel" xml:space="preserve">
+    <value>処理精度 / 速度:</value>
+  </data>
+  <data name="NttLockedNotice" xml:space="preserve">
+    <value>24bit / 32bit WAV が含まれるため、Ultimate (NTT) に固定されます</value>
+  </data>
+  <data name="DirectSumCountLabel" xml:space="preserve">
+    <value>単純足し込み回数:</value>
+  </data>
+  <data name="Segment16" xml:space="preserve">
+    <value>2回 (セグメント: 16 / 最高精度)</value>
+  </data>
+  <data name="Segment32" xml:space="preserve">
+    <value>4回 (セグメント: 32)</value>
+  </data>
+  <data name="Segment64" xml:space="preserve">
+    <value>8回 (セグメント: 64)</value>
+  </data>
+  <data name="Segment128" xml:space="preserve">
+    <value>16回 (セグメント: 128)</value>
+  </data>
+  <data name="Segment256" xml:space="preserve">
+    <value>32回 (セグメント: 256)</value>
+  </data>
+  <data name="Segment512" xml:space="preserve">
+    <value>64回 (セグメント: 512)</value>
+  </data>
+  <data name="Segment1024" xml:space="preserve">
+    <value>128回 (セグメント: 1,024 / 推奨)</value>
+  </data>
+  <data name="Segment2048" xml:space="preserve">
+    <value>256回 (セグメント: 2,048)</value>
+  </data>
+  <data name="Segment4096" xml:space="preserve">
+    <value>512回 (セグメント: 4,096)</value>
+  </data>
+  <data name="GaplessLabel" xml:space="preserve">
+    <value>前後トラック参照 (ギャップレス):</value>
+  </data>
+  <data name="GaplessToolTip" xml:space="preserve">
+    <value>複数ファイル処理時、先頭は前トラックの末尾・末尾は次トラックの冒頭データで補完してフィルタリングします</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>中止</value>
+  </data>
+  <data name="DragAddWavCaption" xml:space="preserve">
+    <value>WAVファイルを追加</value>
+  </data>
+
+  <!-- Dynamic status & model strings -->
+  <data name="SampleRateToolTipFormat" xml:space="preserve">
+    <value>入力: {0} → 出力: {1}</value>
+  </data>
+  <data name="StatusDone" xml:space="preserve">
+    <value>完了</value>
+  </data>
+  <data name="StatusCancelled" xml:space="preserve">
+    <value>中止</value>
+  </data>
+  <data name="StatusError" xml:space="preserve">
+    <value>エラー</value>
+  </data>
+  <data name="SavedFileToolTipFormat" xml:space="preserve">
+    <value>保存ファイル: {0}</value>
+  </data>
+  <data name="ProcessingCancelled" xml:space="preserve">
+    <value>処理を中止しました</value>
+  </data>
+  <data name="OutputDirNotSelected" xml:space="preserve">
+    <value>未選択（開始時に選択）</value>
+  </data>
+  <data name="OutputDirNotSelectedToolTip" xml:space="preserve">
+    <value>開始時に出力先フォルダを選択します</value>
+  </data>
+  <data name="DropOrSelectPrompt" xml:space="preserve">
+    <value>WAVファイルをドロップするか、選択してください</value>
+  </data>
+  <data name="CheckingCudaGpu" xml:space="preserve">
+    <value>CUDA GPU 確認中...</value>
+  </data>
+  <data name="GaplessDisabledBoth" xml:space="preserve">
+    <value>サンプリング周波数と量子化ビット数が異なるファイルが混在しているため無効です</value>
+  </data>
+  <data name="GaplessDisabledSampleRate" xml:space="preserve">
+    <value>サンプリング周波数が異なるファイルが混在しているため無効です</value>
+  </data>
+  <data name="GaplessDisabledBitDepth" xml:space="preserve">
+    <value>量子化ビット数が異なるファイルが混在しているため無効です</value>
+  </data>
+  <data name="GaplessSubtitleDefault" xml:space="preserve">
+    <value>先頭・末尾の無音埋めの代わりに前後トラックの音声を参照</value>
+  </data>
+  <data name="TargetFilesHeaderFormat" xml:space="preserve">
+    <value>対象ファイル ({0}件)</value>
+  </data>
+  <data name="ProcessingButton" xml:space="preserve">
+    <value>処理中...</value>
+  </data>
+  <data name="StartOversamplingMultipleFormat" xml:space="preserve">
+    <value>8倍オーバーサンプリング開始 ({0}件)</value>
+  </data>
+  <data name="StartOversamplingSingle" xml:space="preserve">
+    <value>8倍オーバーサンプリング開始</value>
+  </data>
+  <data name="AddedFilesFormat" xml:space="preserve">
+    <value>{0}件のファイルを追加しました (合計 {1}件)</value>
+  </data>
+  <data name="SkippedNonWavFormat" xml:space="preserve">
+    <value>・WAV以外の{0}件はスキップ</value>
+  </data>
+  <data name="FilesAlreadyInList" xml:space="preserve">
+    <value>選択されたファイルはすでにリストに含まれています</value>
+  </data>
+  <data name="ErrorOnlyWavAllowed" xml:space="preserve">
+    <value>エラー: WAVファイルのみ追加可能です</value>
+  </data>
+  <data name="TargetFilesStatusFormat" xml:space="preserve">
+    <value>対象ファイル: {0}件</value>
+  </data>
+  <data name="StoppingProcessing" xml:space="preserve">
+    <value>処理を停止中...</value>
+  </data>
+  <data name="ErrorNoFilesSelected" xml:space="preserve">
+    <value>エラー: ファイルが選択されていません</value>
+  </data>
+  <data name="OutputFolderSelectionCancelled" xml:space="preserve">
+    <value>出力先フォルダの選択がキャンセルされました</value>
+  </data>
+  <data name="DoneFallback" xml:space="preserve">
+    <value>処理完了!</value>
+  </data>
+  <data name="ProcessingFinishedFallback" xml:space="preserve">
+    <value>処理が終了しました</value>
+  </data>
+  <data name="ErrorOccurredFormat" xml:space="preserve">
+    <value>エラーが発生しました: {0}</value>
+  </data>
+  <data name="EngineLoadErrorFormat" xml:space="preserve">
+    <value>エンジン読込エラー: {0}</value>
+  </data>
+</root>

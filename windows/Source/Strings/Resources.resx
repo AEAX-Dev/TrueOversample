@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <!-- Main UI controls & labels -->
+  <data name="DropWavHint" xml:space="preserve">
+    <value>Drag &amp; drop WAV files here (multiple files supported)</value>
+  </data>
+  <data name="SelectFiles" xml:space="preserve">
+    <value>Select Files...</value>
+  </data>
+  <data name="SortByName" xml:space="preserve">
+    <value>Sort by Name</value>
+  </data>
+  <data name="SortByNameToolTip" xml:space="preserve">
+    <value>Sort files in natural filename order</value>
+  </data>
+  <data name="Add" xml:space="preserve">
+    <value>Add</value>
+  </data>
+  <data name="Clear" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="MoveUp" xml:space="preserve">
+    <value>Move Up</value>
+  </data>
+  <data name="MoveDown" xml:space="preserve">
+    <value>Move Down</value>
+  </data>
+  <data name="RemoveFromList" xml:space="preserve">
+    <value>Remove from List</value>
+  </data>
+  <data name="OutputFolderLabel" xml:space="preserve">
+    <value>Output Folder:</value>
+  </data>
+  <data name="Choose" xml:space="preserve">
+    <value>Choose...</value>
+  </data>
+  <data name="FilterTapsLabel" xml:space="preserve">
+    <value>Filter Taps:</value>
+  </data>
+  <data name="WindowFunctionLabel" xml:space="preserve">
+    <value>Window Function:</value>
+  </data>
+  <data name="WindowFunctionToolTip" xml:space="preserve">
+    <value>Hann: standard / Kaiser β=15.0: ~-144 dB (~24-bit) / Kaiser β=18.0: ~-171 dB / Kaiser β=22.0: ~-207 dB (~32-bit / FP32)</value>
+  </data>
+  <data name="WindowHannDefault" xml:space="preserve">
+    <value>Hann (Default)</value>
+  </data>
+  <data name="WindowKaiser15" xml:space="preserve">
+    <value>Kaiser (β=15.0)</value>
+  </data>
+  <data name="WindowKaiser18" xml:space="preserve">
+    <value>Kaiser (β=18.0)</value>
+  </data>
+  <data name="WindowKaiser22" xml:space="preserve">
+    <value>Kaiser (β=22.0)</value>
+  </data>
+  <data name="OutputFormatLabel" xml:space="preserve">
+    <value>Output Format:</value>
+  </data>
+  <data name="OutputFormatInt32Default" xml:space="preserve">
+    <value>32-bit Int (Default)</value>
+  </data>
+  <data name="OutputFormatFloat32" xml:space="preserve">
+    <value>32-bit Float</value>
+  </data>
+  <data name="PrecisionSpeedLabel" xml:space="preserve">
+    <value>Precision / Speed:</value>
+  </data>
+  <data name="NttLockedNotice" xml:space="preserve">
+    <value>Locked to Ultimate (NTT) because 24-bit / 32-bit WAV files are included</value>
+  </data>
+  <data name="DirectSumCountLabel" xml:space="preserve">
+    <value>Direct Sum Count:</value>
+  </data>
+  <data name="Segment16" xml:space="preserve">
+    <value>2 (Segment: 16 / Highest)</value>
+  </data>
+  <data name="Segment32" xml:space="preserve">
+    <value>4 (Segment: 32)</value>
+  </data>
+  <data name="Segment64" xml:space="preserve">
+    <value>8 (Segment: 64)</value>
+  </data>
+  <data name="Segment128" xml:space="preserve">
+    <value>16 (Segment: 128)</value>
+  </data>
+  <data name="Segment256" xml:space="preserve">
+    <value>32 (Segment: 256)</value>
+  </data>
+  <data name="Segment512" xml:space="preserve">
+    <value>64 (Segment: 512)</value>
+  </data>
+  <data name="Segment1024" xml:space="preserve">
+    <value>128 (Segment: 1,024 / Recommended)</value>
+  </data>
+  <data name="Segment2048" xml:space="preserve">
+    <value>256 (Segment: 2,048)</value>
+  </data>
+  <data name="Segment4096" xml:space="preserve">
+    <value>512 (Segment: 4,096)</value>
+  </data>
+  <data name="GaplessLabel" xml:space="preserve">
+    <value>Adjacent Track Reference (Gapless):</value>
+  </data>
+  <data name="GaplessToolTip" xml:space="preserve">
+    <value>When processing multiple files, pads the start with the previous track's end and the end with the next track's start</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="DragAddWavCaption" xml:space="preserve">
+    <value>Add WAV file(s)</value>
+  </data>
+
+  <!-- Dynamic status & model strings -->
+  <data name="SampleRateToolTipFormat" xml:space="preserve">
+    <value>In: {0} → Out: {1}</value>
+  </data>
+  <data name="StatusDone" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="StatusCancelled" xml:space="preserve">
+    <value>Cancelled</value>
+  </data>
+  <data name="StatusError" xml:space="preserve">
+    <value>Error</value>
+  </data>
+  <data name="SavedFileToolTipFormat" xml:space="preserve">
+    <value>Saved file: {0}</value>
+  </data>
+  <data name="ProcessingCancelled" xml:space="preserve">
+    <value>Processing cancelled</value>
+  </data>
+  <data name="OutputDirNotSelected" xml:space="preserve">
+    <value>Not selected (prompt on start)</value>
+  </data>
+  <data name="OutputDirNotSelectedToolTip" xml:space="preserve">
+    <value>Select an output folder when starting</value>
+  </data>
+  <data name="DropOrSelectPrompt" xml:space="preserve">
+    <value>Drop WAV files here or click Select</value>
+  </data>
+  <data name="CheckingCudaGpu" xml:space="preserve">
+    <value>Checking CUDA GPU...</value>
+  </data>
+  <data name="GaplessDisabledBoth" xml:space="preserve">
+    <value>Disabled due to mixed sample rates and bit depths</value>
+  </data>
+  <data name="GaplessDisabledSampleRate" xml:space="preserve">
+    <value>Disabled due to mixed sample rates</value>
+  </data>
+  <data name="GaplessDisabledBitDepth" xml:space="preserve">
+    <value>Disabled due to mixed bit depths</value>
+  </data>
+  <data name="GaplessSubtitleDefault" xml:space="preserve">
+    <value>Reference adjacent tracks instead of zero-padding track edges</value>
+  </data>
+  <data name="TargetFilesHeaderFormat" xml:space="preserve">
+    <value>Target Files ({0})</value>
+  </data>
+  <data name="ProcessingButton" xml:space="preserve">
+    <value>Processing...</value>
+  </data>
+  <data name="StartOversamplingMultipleFormat" xml:space="preserve">
+    <value>Start 8x Oversampling ({0} files)</value>
+  </data>
+  <data name="StartOversamplingSingle" xml:space="preserve">
+    <value>Start 8x Oversampling</value>
+  </data>
+  <data name="AddedFilesFormat" xml:space="preserve">
+    <value>Added {0} file(s) (Total: {1})</value>
+  </data>
+  <data name="SkippedNonWavFormat" xml:space="preserve">
+    <value> · Skipped {0} non-WAV file(s)</value>
+  </data>
+  <data name="FilesAlreadyInList" xml:space="preserve">
+    <value>The selected file(s) are already in the list</value>
+  </data>
+  <data name="ErrorOnlyWavAllowed" xml:space="preserve">
+    <value>Error: Only WAV files can be added</value>
+  </data>
+  <data name="TargetFilesStatusFormat" xml:space="preserve">
+    <value>Target files: {0}</value>
+  </data>
+  <data name="StoppingProcessing" xml:space="preserve">
+    <value>Stopping processing...</value>
+  </data>
+  <data name="ErrorNoFilesSelected" xml:space="preserve">
+    <value>Error: No files selected</value>
+  </data>
+  <data name="OutputFolderSelectionCancelled" xml:space="preserve">
+    <value>Output folder selection was cancelled</value>
+  </data>
+  <data name="DoneFallback" xml:space="preserve">
+    <value>Done!</value>
+  </data>
+  <data name="ProcessingFinishedFallback" xml:space="preserve">
+    <value>Processing finished</value>
+  </data>
+  <data name="ErrorOccurredFormat" xml:space="preserve">
+    <value>An error occurred: {0}</value>
+  </data>
+  <data name="EngineLoadErrorFormat" xml:space="preserve">
+    <value>Engine load error: {0}</value>
+  </data>
+</root>
