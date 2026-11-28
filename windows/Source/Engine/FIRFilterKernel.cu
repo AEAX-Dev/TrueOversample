@@ -61,7 +61,7 @@ __device__ __forceinline__ int32_t clamp_int32(int64_t v) {
     return static_cast<int32_t>(v);
 }
 
-// Shared final rounding & format conversion for Ultra / Balanced modes (ScaleDiff=0: 50-bit scale, ScaleDiff=17: 33-bit scale)
+// Final rounding & format conversion for Conventional mode (ScaleDiff=0: 50-bit scale)
 template <int ScaleDiff>
 __device__ __forceinline__ int32_t finalize_output(int64_t final_hi, float final_lo, uint32_t is_float_output) {
     constexpr int full_scale_exp = 62 - ScaleDiff;
@@ -159,7 +159,7 @@ __device__ __forceinline__ void accum_edge_tap(
     }
 }
 
-// Shared Ultra / Balanced kernel: Phase-0 bypass + phase-packed contiguous coefficients + 2-frame x (Stereo/Mono) coefficient sharing
+// Conventional mode kernel: Phase-0 bypass + phase-packed contiguous coefficients + 2-frame x (Stereo/Mono) coefficient sharing
 template <typename CoeffT, bool IsStereo, int ScaleDiff>
 __global__ void fir_packed_2x_kernel(
     const int16_t* __restrict__ inputL,
@@ -1081,7 +1081,7 @@ inline int trailingZeros32(uint32_t v) {
 
 namespace cuda_fir {
 
-cudaError_t launchFirUltraPackedStereo(
+cudaError_t launchFirConventionalPackedStereo(
     const int16_t* d_inputL,
     const int16_t* d_inputR,
     const FilterCoeff* d_coeffsPacked,
@@ -1108,7 +1108,7 @@ cudaError_t launchFirUltraPackedStereo(
     return cudaGetLastError();
 }
 
-cudaError_t launchFirUltraPackedMono(
+cudaError_t launchFirConventionalPackedMono(
     const int16_t* d_inputL,
     const FilterCoeff* d_coeffsPacked,
     const FilterCoeff* d_centerCoeff,
@@ -1128,58 +1128,6 @@ cudaError_t launchFirUltraPackedMono(
     dim3 block(blockX, 1, 1);
     dim3 grid((threadsX + blockX - 1u) / blockX, 8, 1);
     fir_packed_2x_kernel<FilterCoeff, false, 0><<<grid, block, 0, stream>>>(
-        d_inputL, d_inputL, d_coeffsPacked, d_centerCoeff, d_outLChunk, d_outLChunk,
-        strideJ, dDiv8, paddedInputSize, origFrames, startFrame, chunkFrames, segmentSize, isFloatOutput);
-    return cudaGetLastError();
-}
-
-cudaError_t launchFirBalancedPackedStereo(
-    const int16_t* d_inputL,
-    const int16_t* d_inputR,
-    const BalancedCoeff* d_coeffsPacked,
-    const BalancedCoeff* d_centerCoeff,
-    int32_t* d_outLChunk,
-    int32_t* d_outRChunk,
-    uint32_t strideJ,
-    uint32_t dDiv8,
-    uint32_t paddedInputSize,
-    uint32_t origFrames,
-    uint32_t startFrame,
-    uint32_t chunkFrames,
-    uint32_t segmentSize,
-    uint32_t isFloatOutput,
-    cudaStream_t stream)
-{
-    uint32_t threadsX = (chunkFrames + 1u) / 2u;
-    uint32_t blockX = 64u;
-    dim3 block(blockX, 1, 1);
-    dim3 grid((threadsX + blockX - 1u) / blockX, 8, 1);
-    fir_packed_2x_kernel<BalancedCoeff, true, 17><<<grid, block, 0, stream>>>(
-        d_inputL, d_inputR, d_coeffsPacked, d_centerCoeff, d_outLChunk, d_outRChunk,
-        strideJ, dDiv8, paddedInputSize, origFrames, startFrame, chunkFrames, segmentSize, isFloatOutput);
-    return cudaGetLastError();
-}
-
-cudaError_t launchFirBalancedPackedMono(
-    const int16_t* d_inputL,
-    const BalancedCoeff* d_coeffsPacked,
-    const BalancedCoeff* d_centerCoeff,
-    int32_t* d_outLChunk,
-    uint32_t strideJ,
-    uint32_t dDiv8,
-    uint32_t paddedInputSize,
-    uint32_t origFrames,
-    uint32_t startFrame,
-    uint32_t chunkFrames,
-    uint32_t segmentSize,
-    uint32_t isFloatOutput,
-    cudaStream_t stream)
-{
-    uint32_t threadsX = (chunkFrames + 1u) / 2u;
-    uint32_t blockX = 64u;
-    dim3 block(blockX, 1, 1);
-    dim3 grid((threadsX + blockX - 1u) / blockX, 8, 1);
-    fir_packed_2x_kernel<BalancedCoeff, false, 17><<<grid, block, 0, stream>>>(
         d_inputL, d_inputL, d_coeffsPacked, d_centerCoeff, d_outLChunk, d_outLChunk,
         strideJ, dDiv8, paddedInputSize, origFrames, startFrame, chunkFrames, segmentSize, isFloatOutput);
     return cudaGetLastError();

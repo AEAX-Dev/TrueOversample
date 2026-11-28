@@ -12,9 +12,9 @@ namespace TrueOversample;
 
 public enum ToePrecisionMode : int
 {
-    Ultimate = 0,
-    Ultra = 1,
-    Balanced = 2
+    Default = 0,
+    Compatible = 1,
+    Conventional = 2
 }
 
 public enum ToeFilterWindowType : int
@@ -23,6 +23,13 @@ public enum ToeFilterWindowType : int
     Kaiser15 = 1,
     Kaiser18 = 2,
     Kaiser22 = 3
+}
+
+public enum ToeLanguage : int
+{
+    System = 0,
+    English = 1,
+    Japanese = 2
 }
 
 public enum ToeFileState : int
@@ -74,8 +81,16 @@ public static class NativeEngine
         [MarshalAs(UnmanagedType.LPWStr)] string detail,
         IntPtr userData);
 
+    [DllImport(DllName, CallingConvention = CallingConvention.StdCall)]
+    private static extern void ToeSetLanguage(int language);
+
     [DllImport(DllName, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Unicode)]
     private static extern int ToeGetGpuInfo(
+        [Out] char[] outBuffer,
+        int bufferChars);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Unicode)]
+    private static extern int ToeGetCpuInfo(
         [Out] char[] outBuffer,
         int bufferChars);
 
@@ -100,6 +115,21 @@ public static class NativeEngine
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
     public static extern int StrCmpLogicalW(string psz1, string psz2);
 
+    public static void SetLanguage(AppLanguage language)
+    {
+        try
+        {
+            ToeLanguage nativeLang = language == AppLanguage.Japanese
+                ? ToeLanguage.Japanese
+                : ToeLanguage.English;
+            ToeSetLanguage((int)nativeLang);
+        }
+        catch
+        {
+            // Ignore if native DLL is unavailable during early startup
+        }
+    }
+
     public static (bool Available, string Info) GetGpuInfo()
     {
         try
@@ -109,6 +139,22 @@ public static class NativeEngine
             int len = Array.IndexOf(buf, '\0');
             string text = len >= 0 ? new string(buf, 0, len) : new string(buf);
             return (rc != 0, text);
+        }
+        catch (Exception ex)
+        {
+            return (false, AppLocalization.Format("EngineLoadErrorFormat", ex.Message));
+        }
+    }
+
+    public static (bool HasAvx2, string Info) GetCpuInfo()
+    {
+        try
+        {
+            var buf = new char[512];
+            int rc = ToeGetCpuInfo(buf, buf.Length);
+            int len = Array.IndexOf(buf, '\0');
+            string text = len >= 0 ? new string(buf, 0, len) : new string(buf);
+            return (rc >= 2, text);
         }
         catch (Exception ex)
         {

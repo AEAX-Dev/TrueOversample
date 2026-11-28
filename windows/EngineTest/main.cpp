@@ -259,28 +259,26 @@ bool runSyntheticFormatAndWindowTests(const std::wstring& outDir) {
     }
     std::wcout << L"[PASS] ToeProbeWavFormat verified for 16bit / 24bit / 32bit Int / 32bit Float\n";
 
-    // 2. Verify that 24-bit / 32-bit Int and 32-bit Float are rejected in Ultra / Balanced modes
+    // 2. Verify that 24-bit / 32-bit Int and 32-bit Float are rejected in Conventional mode
     for (const auto& hiResPath : { in24, in32, inF32 }) {
-        for (int32_t mode : { static_cast<int32_t>(TOE_PRECISION_ULTRA), static_cast<int32_t>(TOE_PRECISION_BALANCED) }) {
-            ToeBatchOptions opts{};
-            opts.tapCount = taps;
-            opts.segmentSize = 1024;
-            opts.isFloatOutput = 0;
-            opts.precisionMode = mode;
-            opts.useAdjacentTrackPadding = 0;
-            opts.windowType = TOE_WINDOW_KAISER15;
-            wchar_t errBuf[512]{};
-            std::wstring tmpOut = outDir + L"\\should_fail.wav";
-            int32_t rc = ToeProcessSingleFile(hiResPath.c_str(), tmpOut.c_str(), &opts, nullptr, nullptr, errBuf, 512);
-            if (rc == 0) {
-                std::wcout << L"[FAIL] Expected non-Ultimate rejection for " << hiResPath << L" mode=" << mode << L"\n";
-                return false;
-            }
+        ToeBatchOptions opts{};
+        opts.tapCount = taps;
+        opts.segmentSize = 1024;
+        opts.isFloatOutput = 0;
+        opts.precisionMode = TOE_PRECISION_CONVENTIONAL;
+        opts.useAdjacentTrackPadding = 0;
+        opts.windowType = TOE_WINDOW_KAISER15;
+        wchar_t errBuf[512]{};
+        std::wstring tmpOut = outDir + L"\\should_fail.wav";
+        int32_t rc = ToeProcessSingleFile(hiResPath.c_str(), tmpOut.c_str(), &opts, nullptr, nullptr, errBuf, 512);
+        if (rc == 0) {
+            std::wcout << L"[FAIL] Expected Conventional mode rejection for " << hiResPath << L"\n";
+            return false;
         }
     }
-    std::wcout << L"[PASS] Non-Ultimate modes properly reject 24bit / 32bit Int / 32bit Float\n";
+    std::wcout << L"[PASS] Conventional mode properly rejects 24bit / 32bit Int / 32bit Float\n";
 
-    // 3. Cross-check Ultimate vs Ultra / Balanced for 16-bit input across Hann / Kaiser15 / Kaiser18 / Kaiser22
+    // 3. Cross-check Default (GPU NTT) vs Conventional for 16-bit input across Hann / Kaiser15 / Kaiser18 / Kaiser22
     struct WinSpec { int32_t id; const wchar_t* name; };
     const WinSpec windows[] = {
         { TOE_WINDOW_HANN,     L"Hann" },
@@ -290,11 +288,10 @@ bool runSyntheticFormatAndWindowTests(const std::wstring& outDir) {
     };
 
     for (const auto& w : windows) {
-        std::wstring ultInt = outDir + L"\\syn16_" + w.name + L"_ult_i32.wav";
-        std::wstring uraInt = outDir + L"\\syn16_" + w.name + L"_ura_i32.wav";
-        std::wstring balInt = outDir + L"\\syn16_" + w.name + L"_bal_i32.wav";
-        std::wstring ultFlt = outDir + L"\\syn16_" + w.name + L"_ult_f32.wav";
-        std::wstring uraFlt = outDir + L"\\syn16_" + w.name + L"_ura_f32.wav";
+        std::wstring defInt  = outDir + L"\\syn16_" + w.name + L"_def_i32.wav";
+        std::wstring convInt = outDir + L"\\syn16_" + w.name + L"_conv_i32.wav";
+        std::wstring defFlt  = outDir + L"\\syn16_" + w.name + L"_def_f32.wav";
+        std::wstring convFlt = outDir + L"\\syn16_" + w.name + L"_conv_f32.wav";
 
         auto runOne = [&](int32_t mode, int32_t isFlt, const std::wstring& outP) -> bool {
             ToeBatchOptions opts{};
@@ -313,36 +310,34 @@ bool runSyntheticFormatAndWindowTests(const std::wstring& outDir) {
             return true;
         };
 
-        if (!runOne(TOE_PRECISION_ULTIMATE, 0, ultInt)
-            || !runOne(TOE_PRECISION_ULTRA, 0, uraInt)
-            || !runOne(TOE_PRECISION_BALANCED, 0, balInt)
-            || !runOne(TOE_PRECISION_ULTIMATE, 1, ultFlt)
-            || !runOne(TOE_PRECISION_ULTRA, 1, uraFlt)) {
+        if (!runOne(TOE_PRECISION_DEFAULT, 0, defInt)
+            || !runOne(TOE_PRECISION_CONVENTIONAL, 0, convInt)
+            || !runOne(TOE_PRECISION_DEFAULT, 1, defFlt)
+            || !runOne(TOE_PRECISION_CONVENTIONAL, 1, convFlt)) {
             return false;
         }
 
-        int64_t diffUra = compareInt32Wav(std::wstring(w.name) + L" Ult vs Ultra (Int32)", ultInt, uraInt);
-        int64_t diffBal = compareInt32Wav(std::wstring(w.name) + L" Ult vs Bal (Int32)", ultInt, balInt);
-        double diffFlt  = compareFloat32Wav(std::wstring(w.name) + L" Ult vs Ultra (Float32)", ultFlt, uraFlt);
-        if (diffUra < 0 || diffUra > 1 || diffBal < 0 || diffBal > 8 || diffFlt < 0.0 || diffFlt > 1e-6) {
+        int64_t diffConv = compareInt32Wav(std::wstring(w.name) + L" Default vs Conventional (Int32)", defInt, convInt);
+        double diffFlt   = compareFloat32Wav(std::wstring(w.name) + L" Default vs Conventional (Float32)", defFlt, convFlt);
+        if (diffConv < 0 || diffConv > 1 || diffFlt < 0.0 || diffFlt > 1e-6) {
             std::wcout << L"[FAIL] Cross-mode precision check failed for " << w.name << L"\n";
             return false;
         }
-        if (!verifySineOversampling(std::wstring(L"16bit_") + w.name + L"_Int32", ultInt, false, sr, frames, freq, amp, taps, 95.0)) {
+        if (!verifySineOversampling(std::wstring(L"16bit_") + w.name + L"_Int32", defInt, false, sr, frames, freq, amp, taps, 95.0)) {
             return false;
         }
     }
 
     // Verify window functions produce distinct outputs (Hann != Kaiser15 != Kaiser18 != Kaiser22)
-    int64_t dHK15 = compareInt32Wav(L"Hann vs Kaiser15 (expect > 0)", outDir + L"\\syn16_Hann_ult_i32.wav", outDir + L"\\syn16_Kaiser15_ult_i32.wav");
-    int64_t dK15K18 = compareInt32Wav(L"Kaiser15 vs Kaiser18 (expect > 0)", outDir + L"\\syn16_Kaiser15_ult_i32.wav", outDir + L"\\syn16_Kaiser18_ult_i32.wav");
-    int64_t dK18K22 = compareInt32Wav(L"Kaiser18 vs Kaiser22 (expect > 0)", outDir + L"\\syn16_Kaiser18_ult_i32.wav", outDir + L"\\syn16_Kaiser22_ult_i32.wav");
+    int64_t dHK15 = compareInt32Wav(L"Hann vs Kaiser15 (expect > 0)", outDir + L"\\syn16_Hann_def_i32.wav", outDir + L"\\syn16_Kaiser15_def_i32.wav");
+    int64_t dK15K18 = compareInt32Wav(L"Kaiser15 vs Kaiser18 (expect > 0)", outDir + L"\\syn16_Kaiser15_def_i32.wav", outDir + L"\\syn16_Kaiser18_def_i32.wav");
+    int64_t dK18K22 = compareInt32Wav(L"Kaiser18 vs Kaiser22 (expect > 0)", outDir + L"\\syn16_Kaiser18_def_i32.wav", outDir + L"\\syn16_Kaiser22_def_i32.wav");
     if (dHK15 <= 0 || dK15K18 <= 0 || dK18K22 <= 0) {
         std::wcout << L"[FAIL] Window functions produced identical outputs!\n";
         return false;
     }
 
-    // 4. High-precision Ultimate (NTT) interpolation tests for 24-bit PCM / 32-bit PCM / 32-bit Float
+    // 4. High-precision Default (GPU NTT) interpolation tests for 24-bit PCM / 32-bit PCM / 32-bit Float
     struct HiResCase {
         const wchar_t* label;
         std::wstring inPath;
@@ -366,7 +361,7 @@ bool runSyntheticFormatAndWindowTests(const std::wstring& outDir) {
         opts.tapCount = taps;
         opts.segmentSize = 1024;
         opts.isFloatOutput = hc.isFlt;
-        opts.precisionMode = TOE_PRECISION_ULTIMATE;
+        opts.precisionMode = TOE_PRECISION_DEFAULT;
         opts.useAdjacentTrackPadding = 0;
         opts.windowType = hc.win;
 
@@ -409,19 +404,149 @@ bool runSyntheticFormatAndWindowTests(const std::wstring& outDir) {
     return true;
 }
 
+bool runCpuNttTests(const std::wstring& outDir, bool hasGpu) {
+    std::wcout << L"\n=== CPU NTT (Compatible) Mode Tests (Accuracy, Bit-Exactness vs CUDA, Multi-block & Edge Cases) ===\n";
+    fs::create_directories(outDir);
+
+    // 1. Compare CPU NTT (Compatible) vs CUDA NTT (Default) on synthetic 32-bit Int & 32-bit Float (4097 taps, L=2048, intra-block path)
+    //    and on a larger 65537-tap signal (L=32768, block-parallel path + extreme INT32_MIN/MAX values)
+    const uint32_t sr = 48000;
+    const size_t longFrames = 48000 * 4; // 4 seconds -> ~8 blocks at L=32768, strideJ=8192, B=24576
+    const double freq = 1000.0;
+    const double amp = 0.75;
+    std::vector<uint8_t> longPcm32;
+    longPcm32.reserve(longFrames * 4);
+    for (size_t n = 0; n < longFrames; ++n) {
+        int32_t v = 0;
+        if (n == 17) {
+            v = INT32_MIN;
+        } else if (n == 18) {
+            v = INT32_MAX;
+        } else if (n == 19) {
+            v = -1;
+        } else if (n == 20) {
+            v = 1;
+        } else {
+            double s = amp * std::sin(2.0 * kPi * freq * static_cast<double>(n) / static_cast<double>(sr));
+            v = static_cast<int32_t>(std::llround(s * 2147483648.0));
+        }
+        appendLE<int32_t>(longPcm32, v);
+    }
+    const std::wstring longIn = outDir + L"\\cpu_test_long32.wav";
+    if (!writePcmWav(longIn, 1, 1, sr, 32, longPcm32)) {
+        std::wcout << L"[FAIL] Failed to write long 32-bit synthetic WAV\n";
+        return false;
+    }
+
+    struct CpuCase {
+        const wchar_t* label;
+        std::wstring inPath;
+        int32_t taps;
+        int32_t win;
+        int32_t isFlt;
+        bool checkSine;
+        size_t frames;
+        double minSnrDb;
+    };
+
+    const CpuCase cases[] = {
+        { L"CPU_4097_Hann_Int32",       outDir + L"\\syn_32bit_int.wav",   4097,  TOE_WINDOW_HANN,     0, true,  4096,       95.0 },
+        { L"CPU_4097_Kaiser22_Int32",   outDir + L"\\syn_32bit_int.wav",   4097,  TOE_WINDOW_KAISER22, 0, true,  4096,       175.0 },
+        { L"CPU_4097_Kaiser22_Float32", outDir + L"\\syn_32bit_float.wav", 4097,  TOE_WINDOW_KAISER22, 1, true,  4096,       140.0 },
+        { L"CPU_65537_Kaiser15_Int32",  longIn,                            65537, TOE_WINDOW_KAISER15, 0, false, longFrames, 0.0 },
+        { L"CPU_65537_Kaiser22_Float32",longIn,                            65537, TOE_WINDOW_KAISER22, 1, false, longFrames, 0.0 }
+    };
+
+    for (const auto& c : cases) {
+        if (!fs::exists(c.inPath)) continue;
+
+        ToeBatchOptions cpuOpts{};
+        cpuOpts.tapCount = c.taps;
+        cpuOpts.segmentSize = 1024;
+        cpuOpts.isFloatOutput = c.isFlt;
+        cpuOpts.precisionMode = TOE_PRECISION_COMPATIBLE;
+        cpuOpts.windowType = c.win;
+
+        std::wstring cpuOut = outDir + L"\\" + c.label + L".wav";
+        wchar_t errBuf[512]{};
+        auto t0 = std::chrono::steady_clock::now();
+        int32_t rc = ToeProcessSingleFile(c.inPath.c_str(), cpuOut.c_str(), &cpuOpts, nullptr, nullptr, errBuf, 512);
+        auto t1 = std::chrono::steady_clock::now();
+        double cpuMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+        if (rc != 0) {
+            std::wcout << L"[FAIL] " << c.label << L" err=" << errBuf << L"\n";
+            return false;
+        }
+        std::wcout << L"[" << c.label << L"] CPU time=" << std::fixed << std::setprecision(1) << cpuMs << L" ms\n";
+
+        if (c.checkSine) {
+            if (!verifySineOversampling(c.label, cpuOut, c.isFlt != 0, sr, c.frames, freq, amp, c.taps, c.minSnrDb)) {
+                return false;
+            }
+        }
+
+        if (hasGpu) {
+            ToeBatchOptions gpuOpts = cpuOpts;
+            gpuOpts.precisionMode = TOE_PRECISION_DEFAULT;
+            std::wstring gpuOut = outDir + L"\\" + c.label + L"_cuda.wav";
+            auto g0 = std::chrono::steady_clock::now();
+            rc = ToeProcessSingleFile(c.inPath.c_str(), gpuOut.c_str(), &gpuOpts, nullptr, nullptr, errBuf, 512);
+            auto g1 = std::chrono::steady_clock::now();
+            double gpuMs = std::chrono::duration<double, std::milli>(g1 - g0).count();
+            if (rc != 0) {
+                std::wcout << L"[FAIL] CUDA ref for " << c.label << L" err=" << errBuf << L"\n";
+                return false;
+            }
+            std::wcout << L"[" << c.label << L"] CUDA time=" << std::fixed << std::setprecision(1) << gpuMs << L" ms\n";
+
+            // Verify 100% bit-exact binary identity between CPU NTT and CUDA NTT!
+            auto cpuBytes = readAllBytes(cpuOut);
+            auto gpuBytes = readAllBytes(gpuOut);
+            if (cpuBytes != gpuBytes) {
+                if (c.isFlt) {
+                    compareFloat32Wav(std::wstring(c.label) + L" CPU vs CUDA", cpuOut, gpuOut);
+                } else {
+                    compareInt32Wav(std::wstring(c.label) + L" CPU vs CUDA", cpuOut, gpuOut);
+                }
+                std::wcout << L"[FAIL] Bit-exact mismatch between CPU NTT and CUDA NTT for " << c.label << L"\n";
+                return false;
+            }
+            std::wcout << L"[PASS] " << c.label << L": 100% bit-exact match with CUDA NTT!\n";
+        }
+    }
+
+    std::wcout << L"[PASS] All CPU NTT tests passed!\n";
+    return true;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t* argv[]) {
     wchar_t gpuBuf[256]{};
     int32_t hasGpu = ToeGetGpuInfo(gpuBuf, 256);
     std::wcout << L"CUDA GPU (" << hasGpu << L"): " << gpuBuf << L"\n";
-    if (!hasGpu) return 1;
+
+    wchar_t cpuBuf[256]{};
+    int32_t cpuCaps = ToeGetCpuInfo(cpuBuf, 256);
+    std::wcout << L"CPU (" << cpuCaps << L"): " << cpuBuf << L"\n";
 
     std::wstring refDir = (argc >= 2) ? argv[1] : L"";
     std::wstring outDir = (argc >= 3) ? argv[2] : (fs::temp_directory_path() / L"TrueOversampleTest").wstring();
 
-    if (!runSyntheticFormatAndWindowTests(outDir)) {
-        return 3;
+    if (hasGpu) {
+        if (!runSyntheticFormatAndWindowTests(outDir)) {
+            return 3;
+        }
+    } else {
+        std::wcout << L"(No CUDA GPU available; skipping CUDA-only synthetic tests.)\n";
+    }
+
+    if (!runCpuNttTests(outDir, hasGpu != 0)) {
+        return 4;
+    }
+
+    if (!hasGpu) {
+        return 0;
     }
 
     if (refDir.empty()) {
@@ -447,14 +572,13 @@ int wmain(int argc, wchar_t* argv[]) {
     };
 
     const TestCase cases[] = {
-        { L"Ultimate_Int32_65537_Hann",     TOE_PRECISION_ULTIMATE, 0, 65537, TOE_WINDOW_HANN,     L"ultimate_int32.wav" },
-        { L"Ultimate_Float32_65537_Hann",   TOE_PRECISION_ULTIMATE, 1, 65537, TOE_WINDOW_HANN,     L"ultimate_float32.wav" },
-        { L"Ultimate_Int32_65537_Kaiser15", TOE_PRECISION_ULTIMATE, 0, 65537, TOE_WINDOW_KAISER15, L"ultimate_int32_k15.wav" },
-        { L"Ultimate_Int32_65537_Kaiser22", TOE_PRECISION_ULTIMATE, 0, 65537, TOE_WINDOW_KAISER22, L"ultimate_int32_k22.wav" },
-        { L"Ultra_Int32_65537_Hann",        TOE_PRECISION_ULTRA,    0, 65537, TOE_WINDOW_HANN,     L"ultra_int32.wav" },
-        { L"Ultra_Float32_65537_Hann",      TOE_PRECISION_ULTRA,    1, 65537, TOE_WINDOW_HANN,     L"ultra_float32.wav" },
-        { L"Balanced_Int32_65537_Hann",     TOE_PRECISION_BALANCED, 0, 65537, TOE_WINDOW_HANN,     L"balanced_int32.wav" },
-        { L"Balanced_Float32_65537_Hann",   TOE_PRECISION_BALANCED, 1, 65537, TOE_WINDOW_HANN,     L"balanced_float32.wav" }
+        { L"Default_Int32_65537_Hann",        TOE_PRECISION_DEFAULT,      0, 65537, TOE_WINDOW_HANN,     L"default_int32.wav" },
+        { L"Default_Float32_65537_Hann",      TOE_PRECISION_DEFAULT,      1, 65537, TOE_WINDOW_HANN,     L"default_float32.wav" },
+        { L"Default_Int32_65537_Kaiser15",    TOE_PRECISION_DEFAULT,      0, 65537, TOE_WINDOW_KAISER15, L"default_int32_k15.wav" },
+        { L"Default_Int32_65537_Kaiser18",    TOE_PRECISION_DEFAULT,      0, 65537, TOE_WINDOW_KAISER18, L"default_int32_k18.wav" },
+        { L"Default_Int32_65537_Kaiser22",    TOE_PRECISION_DEFAULT,      0, 65537, TOE_WINDOW_KAISER22, L"default_int32_k22.wav" },
+        { L"Conventional_Int32_65537_Hann",   TOE_PRECISION_CONVENTIONAL, 0, 65537, TOE_WINDOW_HANN,     L"conventional_int32.wav" },
+        { L"Conventional_Float32_65537_Hann", TOE_PRECISION_CONVENTIONAL, 1, 65537, TOE_WINDOW_HANN,     L"conventional_float32.wav" }
     };
 
     for (const auto& tc : cases) {
@@ -478,15 +602,13 @@ int wmain(int argc, wchar_t* argv[]) {
         if (rc != 0) return 2;
     }
 
-    compareInt32Wav(L"Ultimate vs Ultra (Int32)", outDir + L"\\ultimate_int32.wav", outDir + L"\\ultra_int32.wav");
-    compareInt32Wav(L"Ultimate vs Balanced (Int32)", outDir + L"\\ultimate_int32.wav", outDir + L"\\balanced_int32.wav");
-    compareFloat32Wav(L"Ultimate vs Ultra (Float32)", outDir + L"\\ultimate_float32.wav", outDir + L"\\ultra_float32.wav");
-    compareFloat32Wav(L"Ultimate vs Balanced (Float32)", outDir + L"\\ultimate_float32.wav", outDir + L"\\balanced_float32.wav");
+    compareInt32Wav(L"Default vs Conventional (Int32)", outDir + L"\\default_int32.wav", outDir + L"\\conventional_int32.wav");
+    compareFloat32Wav(L"Default vs Conventional (Float32)", outDir + L"\\default_float32.wav", outDir + L"\\conventional_float32.wav");
     if (fs::exists(refDir + L"\\test_output_pcm.wav")) {
-        compareInt32Wav(L"Ultimate vs Mac test_output_pcm.wav", outDir + L"\\ultimate_int32.wav", refDir + L"\\test_output_pcm.wav");
+        compareInt32Wav(L"Default vs Mac test_output_pcm.wav", outDir + L"\\default_int32.wav", refDir + L"\\test_output_pcm.wav");
     }
     if (fs::exists(refDir + L"\\test_output.wav")) {
-        compareFloat32Wav(L"Ultimate vs Mac test_output.wav", outDir + L"\\ultimate_float32.wav", refDir + L"\\test_output.wav");
+        compareFloat32Wav(L"Default vs Mac test_output.wav", outDir + L"\\default_float32.wav", refDir + L"\\test_output.wav");
     }
     return 0;
 }

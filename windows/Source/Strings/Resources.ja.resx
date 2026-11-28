@@ -54,7 +54,7 @@
     <value>窓関数:</value>
   </data>
   <data name="WindowFunctionToolTip" xml:space="preserve">
-    <value>ハン窓: 標準 / カイザー窓 β=15.0: 約-144dB (24bit相当) / カイザー窓 β=18.0: 約-171dB / カイザー窓 β=22.0: 約-207dB (32bit・FP32相当)</value>
+    <value>ハン窓: 標準 / カイザー窓 β=15.0: 約-144dB (24bit相当) / カイザー窓 β=18.0: 約-171dB (28bit相当) / カイザー窓 β=22.0: 約-207dB (32bit・FP32相当)</value>
   </data>
   <data name="WindowHannDefault" xml:space="preserve">
     <value>ハン窓 (既定)</value>
@@ -77,11 +77,14 @@
   <data name="OutputFormatFloat32" xml:space="preserve">
     <value>32bit Float</value>
   </data>
-  <data name="PrecisionSpeedLabel" xml:space="preserve">
-    <value>処理精度 / 速度:</value>
+  <data name="ProcessingModeLabel" xml:space="preserve">
+    <value>処理方式:</value>
   </data>
-  <data name="NttLockedNotice" xml:space="preserve">
-    <value>24bit / 32bit WAV が含まれるため、Ultimate (NTT) に固定されます</value>
+  <data name="NttRestrictedNotice" xml:space="preserve">
+    <value>24bit / 32bit WAV が含まれるため、NTT モード (Default / Compatible) のみ選択できます</value>
+  </data>
+  <data name="LanguageMenuLabel" xml:space="preserve">
+    <value>言語</value>
   </data>
   <data name="DirectSumCountLabel" xml:space="preserve">
     <value>単純足し込み回数:</value>

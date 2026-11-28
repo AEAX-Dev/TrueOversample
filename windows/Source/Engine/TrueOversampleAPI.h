@@ -18,9 +18,9 @@
 extern "C" {
 
 enum ToePrecisionMode : int32_t {
-    TOE_PRECISION_ULTIMATE = 0,
-    TOE_PRECISION_ULTRA    = 1,
-    TOE_PRECISION_BALANCED = 2
+    TOE_PRECISION_DEFAULT      = 0, // Default (Ultra precision, GPU, NTT)
+    TOE_PRECISION_COMPATIBLE   = 1, // Compatible (Ultra precision, CPU, NTT)
+    TOE_PRECISION_CONVENTIONAL = 2  // Conventional (High precision, GPU, Multiply-Accumulate)
 };
 
 enum ToeFilterWindowType : int32_t {
@@ -28,6 +28,12 @@ enum ToeFilterWindowType : int32_t {
     TOE_WINDOW_KAISER15 = 1, // Kaiser window (beta = 15.0)
     TOE_WINDOW_KAISER18 = 2, // Kaiser window (beta = 18.0)
     TOE_WINDOW_KAISER22 = 3  // Kaiser window (beta = 22.0)
+};
+
+enum ToeLanguage : int32_t {
+    TOE_LANG_SYSTEM   = 0,
+    TOE_LANG_ENGLISH  = 1,
+    TOE_LANG_JAPANESE = 2
 };
 
 enum ToeFileState : int32_t {
@@ -68,8 +74,14 @@ typedef void(__stdcall* ToeFileStatusCallback)(
     const wchar_t* detail,
     void* userData);
 
+// Sets UI language for native engine messages (ToeLanguage)
+TOE_API void __stdcall ToeSetLanguage(int32_t language);
+
 // Retrieves CUDA GPU information (1 = available, 0 = unavailable)
 TOE_API int32_t __stdcall ToeGetGpuInfo(wchar_t* outBuffer, int32_t bufferChars);
+
+// Retrieves CPU engine information (2 = AVX2 available, 1 = scalar only)
+TOE_API int32_t __stdcall ToeGetCpuInfo(wchar_t* outBuffer, int32_t bufferChars);
 
 // Probes WAV file format information (1 = success, 0 = failure)
 TOE_API int32_t __stdcall ToeProbeWavFormat(const wchar_t* inputPath, ToeWavFormatInfo* outInfo);

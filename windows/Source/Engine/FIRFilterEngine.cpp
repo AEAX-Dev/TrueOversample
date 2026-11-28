@@ -102,7 +102,7 @@ uint32_t FIRFilterEngine::recommendedNTTLength(int tapNum, size_t origFrames) {
     return static_cast<uint32_t>(nttLen);
 }
 
-bool FIRFilterEngine::preparePackedUltra(
+bool FIRFilterEngine::preparePackedConventional(
     const std::vector<FilterCoeff>& coeffs,
     PackedCoeffsGpu& outPacked,
     std::wstring& errorMsg)
@@ -126,20 +126,20 @@ bool FIRFilterEngine::preparePackedUltra(
         }
     }
 
-    cudaError_t err = outPacked.packedUltra.allocate(hostPacked.size());
+    cudaError_t err = outPacked.packedCoeffs.allocate(hostPacked.size());
     if (err != cudaSuccess) {
         errorMsg = formatCudaError(toe_l10n::tr(L"Failed to allocate GPU filter coefficient buffer", L"フィルタ係数GPUバッファの確保に失敗しました"), err);
         return false;
     }
-    err = outPacked.centerUltra.allocate(1);
+    err = outPacked.centerCoeff.allocate(1);
     if (err != cudaSuccess) {
         errorMsg = formatCudaError(toe_l10n::tr(L"Failed to allocate GPU center coefficient buffer", L"中心係数GPUバッファの確保に失敗しました"), err);
         return false;
     }
 
-    err = cudaMemcpy(outPacked.packedUltra.get(), hostPacked.data(), outPacked.packedUltra.bytes(), cudaMemcpyHostToDevice);
+    err = cudaMemcpy(outPacked.packedCoeffs.get(), hostPacked.data(), outPacked.packedCoeffs.bytes(), cudaMemcpyHostToDevice);
     if (err == cudaSuccess) {
-        err = cudaMemcpy(outPacked.centerUltra.get(), &coeffs[static_cast<size_t>(d)], sizeof(FilterCoeff), cudaMemcpyHostToDevice);
+        err = cudaMemcpy(outPacked.centerCoeff.get(), &coeffs[static_cast<size_t>(d)], sizeof(FilterCoeff), cudaMemcpyHostToDevice);
     }
     if (err != cudaSuccess) {
         errorMsg = formatCudaError(toe_l10n::tr(L"Failed to transfer FIR filter coefficients to GPU", L"フィルタ係数のGPU転送に失敗しました"), err);
@@ -148,57 +148,6 @@ bool FIRFilterEngine::preparePackedUltra(
 
     outPacked.strideJ = static_cast<uint32_t>(strideJ);
     outPacked.dDiv8 = static_cast<uint32_t>(d / 8);
-    outPacked.mode = TOE_PRECISION_ULTRA;
-    return true;
-}
-
-bool FIRFilterEngine::preparePackedBalanced(
-    const std::vector<BalancedCoeff>& coeffs,
-    PackedCoeffsGpu& outPacked,
-    std::wstring& errorMsg)
-{
-    int tapNum = static_cast<int>(coeffs.size());
-    if (tapNum < 17 || ((tapNum - 1) % 16) != 0) {
-        errorMsg = toe_l10n::tr(L"Invalid tap count", L"タップ数が不正です");
-        return false;
-    }
-    int d = (tapNum - 1) / 2;
-    size_t strideJ = static_cast<size_t>((tapNum - 2) / 8 + 1);
-
-    std::vector<BalancedCoeff> hostPacked(7 * strideJ, BalancedCoeff{ 0, 0.0f });
-    for (int p = 1; p <= 7; ++p) {
-        size_t phaseOffset = static_cast<size_t>(p - 1) * strideJ;
-        for (size_t j = 0; j < strideJ; ++j) {
-            int idx = static_cast<int>(8 * j + p);
-            if (idx < tapNum) {
-                hostPacked[phaseOffset + j] = coeffs[static_cast<size_t>(idx)];
-            }
-        }
-    }
-
-    cudaError_t err = outPacked.packedBalanced.allocate(hostPacked.size());
-    if (err != cudaSuccess) {
-        errorMsg = formatCudaError(toe_l10n::tr(L"Failed to allocate GPU balanced coefficient buffer", L"バランス係数GPUバッファの確保に失敗しました"), err);
-        return false;
-    }
-    err = outPacked.centerBalanced.allocate(1);
-    if (err != cudaSuccess) {
-        errorMsg = formatCudaError(toe_l10n::tr(L"Failed to allocate GPU center coefficient buffer", L"中心係数GPUバッファの確保に失敗しました"), err);
-        return false;
-    }
-
-    err = cudaMemcpy(outPacked.packedBalanced.get(), hostPacked.data(), outPacked.packedBalanced.bytes(), cudaMemcpyHostToDevice);
-    if (err == cudaSuccess) {
-        err = cudaMemcpy(outPacked.centerBalanced.get(), &coeffs[static_cast<size_t>(d)], sizeof(BalancedCoeff), cudaMemcpyHostToDevice);
-    }
-    if (err != cudaSuccess) {
-        errorMsg = formatCudaError(toe_l10n::tr(L"Failed to transfer balanced coefficients to GPU", L"バランス係数のGPU転送に失敗しました"), err);
-        return false;
-    }
-
-    outPacked.strideJ = static_cast<uint32_t>(strideJ);
-    outPacked.dDiv8 = static_cast<uint32_t>(d / 8);
-    outPacked.mode = TOE_PRECISION_BALANCED;
     return true;
 }
 
@@ -367,34 +316,18 @@ bool FIRFilterEngine::applyFilterPacked(
         }
         uint32_t currentChunkFrames = std::min(chunkFrames, origFramesU32 - startFrame);
 
-        if (packed.mode == TOE_PRECISION_ULTRA) {
-            if (isStereo) {
-                err = cuda_fir::launchFirUltraPackedStereo(
-                    d_inL.get(), d_inR.get(), packed.packedUltra.get(), packed.centerUltra.get(),
-                    d_outLChunk.get(), d_outRChunk.get(),
-                    packed.strideJ, packed.dDiv8, paddedSizeU32, origFramesU32,
-                    startFrame, currentChunkFrames, segmentSize, isFloatU32, stream_);
-            } else {
-                err = cuda_fir::launchFirUltraPackedMono(
-                    d_inL.get(), packed.packedUltra.get(), packed.centerUltra.get(),
-                    d_outLChunk.get(),
-                    packed.strideJ, packed.dDiv8, paddedSizeU32, origFramesU32,
-                    startFrame, currentChunkFrames, segmentSize, isFloatU32, stream_);
-            }
+        if (isStereo) {
+            err = cuda_fir::launchFirConventionalPackedStereo(
+                d_inL.get(), d_inR.get(), packed.packedCoeffs.get(), packed.centerCoeff.get(),
+                d_outLChunk.get(), d_outRChunk.get(),
+                packed.strideJ, packed.dDiv8, paddedSizeU32, origFramesU32,
+                startFrame, currentChunkFrames, segmentSize, isFloatU32, stream_);
         } else {
-            if (isStereo) {
-                err = cuda_fir::launchFirBalancedPackedStereo(
-                    d_inL.get(), d_inR.get(), packed.packedBalanced.get(), packed.centerBalanced.get(),
-                    d_outLChunk.get(), d_outRChunk.get(),
-                    packed.strideJ, packed.dDiv8, paddedSizeU32, origFramesU32,
-                    startFrame, currentChunkFrames, segmentSize, isFloatU32, stream_);
-            } else {
-                err = cuda_fir::launchFirBalancedPackedMono(
-                    d_inL.get(), packed.packedBalanced.get(), packed.centerBalanced.get(),
-                    d_outLChunk.get(),
-                    packed.strideJ, packed.dDiv8, paddedSizeU32, origFramesU32,
-                    startFrame, currentChunkFrames, segmentSize, isFloatU32, stream_);
-            }
+            err = cuda_fir::launchFirConventionalPackedMono(
+                d_inL.get(), packed.packedCoeffs.get(), packed.centerCoeff.get(),
+                d_outLChunk.get(),
+                packed.strideJ, packed.dDiv8, paddedSizeU32, origFramesU32,
+                startFrame, currentChunkFrames, segmentSize, isFloatU32, stream_);
         }
 
         if (err == cudaSuccess) {

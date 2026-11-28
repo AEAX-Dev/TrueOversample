@@ -54,7 +54,7 @@
     <value>Window Function:</value>
   </data>
   <data name="WindowFunctionToolTip" xml:space="preserve">
-    <value>Hann: standard / Kaiser β=15.0: ~-144 dB (~24-bit) / Kaiser β=18.0: ~-171 dB / Kaiser β=22.0: ~-207 dB (~32-bit / FP32)</value>
+    <value>Hann: standard / Kaiser β=15.0: ~-144 dB (~24-bit) / Kaiser β=18.0: ~-171 dB (~28-bit) / Kaiser β=22.0: ~-207 dB (~32-bit / FP32)</value>
   </data>
   <data name="WindowHannDefault" xml:space="preserve">
     <value>Hann (Default)</value>
@@ -77,11 +77,14 @@
   <data name="OutputFormatFloat32" xml:space="preserve">
     <value>32-bit Float</value>
   </data>
-  <data name="PrecisionSpeedLabel" xml:space="preserve">
-    <value>Precision / Speed:</value>
+  <data name="ProcessingModeLabel" xml:space="preserve">
+    <value>Processing Mode:</value>
   </data>
-  <data name="NttLockedNotice" xml:space="preserve">
-    <value>Locked to Ultimate (NTT) because 24-bit / 32-bit WAV files are included</value>
+  <data name="NttRestrictedNotice" xml:space="preserve">
+    <value>Restricted to NTT mode (Default / Compatible) because 24-bit / 32-bit WAV files are included</value>
+  </data>
+  <data name="LanguageMenuLabel" xml:space="preserve">
+    <value>Language</value>
   </data>
   <data name="DirectSumCountLabel" xml:space="preserve">
     <value>Direct Sum Count:</value>

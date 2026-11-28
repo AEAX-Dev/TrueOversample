@@ -254,6 +254,13 @@ public sealed class AudioFileItem : INotifyPropertyChanged
         IsFloatPcm = isFloatPcm;
     }
 
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(SampleRateToolTip));
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(StatusToolTip));
+    }
+
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }

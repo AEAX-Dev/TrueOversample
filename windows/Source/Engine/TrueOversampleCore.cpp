@@ -11,6 +11,7 @@
 #endif
 #include "TrueOversampleAPI.h"
 #include "FIRFilterEngine.h"
+#include "FIRFilterCpuNTT.h"
 #include "Localization.h"
 #include "WavAudioIO.h"
 
@@ -172,10 +173,12 @@ bool processOneFile(
     const std::wstring& outputPath,
     const std::vector<std::wstring>& allInputPaths,
     const ToeBatchOptions& opts,
-    FIRFilterEngine& engine,
+    FIRFilterEngine* gpuEngine,
+    FIRFilterCpuNTT* cpuEngine,
     const std::vector<FilterCoeff>& ultraCoeffs,
     const PackedCoeffsGpu* packedCoeffs,
     std::unique_ptr<NTTFilterDataGpu>& cachedNTT,
+    std::unique_ptr<NTTFilterDataCpu>& cachedCpuNTT,
     ToeStatusCallback onStatus,
     ToeFileStatusCallback onFileStatus,
     volatile int32_t* cancelFlag,
@@ -208,13 +211,16 @@ bool processOneFile(
         return false;
     }
 
+    const bool usesNTT = (opts.precisionMode == TOE_PRECISION_DEFAULT || opts.precisionMode == TOE_PRECISION_COMPATIBLE);
+    const bool useCpuBackend = (opts.precisionMode == TOE_PRECISION_COMPATIBLE);
+
     const bool fileRequiresNTT = (audio.formatTag == 3)
         || (audio.bitsPerSample > 16)
         || (audio.validBitsPerSample > 16);
-    if (fileRequiresNTT && opts.precisionMode != TOE_PRECISION_ULTIMATE) {
+    if (fileRequiresNTT && !usesNTT) {
         errorMsg = toe_l10n::tr(
-            L"24-bit / 32-bit WAV files can only be processed in Ultimate (NTT) mode",
-            L"24bit / 32bit WAVファイルは Ultimate (NTT) モードでのみ処理できます");
+            L"24-bit / 32-bit WAV files can only be processed in NTT mode (Default / Compatible)",
+            L"24bit / 32bit WAVファイルは NTT モード (Default / Compatible) でのみ処理できます");
         return false;
     }
 
@@ -262,26 +268,43 @@ bool processOneFile(
     const size_t filterFrameCount = filterInputs32[0].size();
     const double durationSec = static_cast<double>(filterFrameCount) / static_cast<double>(audio.sampleRate);
 
-    // Ultimate mode: prepare NTT filter (reused when nttLen and windowType match)
-    if (opts.precisionMode == TOE_PRECISION_ULTIMATE) {
+    // NTT mode (Default / Compatible): prepare NTT filter (reused when nttLen and windowType match)
+    if (usesNTT) {
         uint32_t neededLen = FIRFilterEngine::recommendedNTTLength(opts.tapCount, filterFrameCount);
         if (neededLen == 0) {
             errorMsg = toe_l10n::tr(L"Failed to calculate NTT filter length", L"NTTフィルタ長の計算に失敗しました");
             return false;
         }
-        if (!cachedNTT || cachedNTT->nttLen != neededLen || cachedNTT->windowType != opts.windowType) {
-            cachedNTT.reset(); // Release old GPU buffers before allocating replacements
-            std::wstring prepMsg = toe_l10n::isJapaneseUI()
-                ? (fileLabel + L" 用 NTTフィルタを準備中... (" + windowShortName(opts.windowType)
-                    + L" / タップ数: " + std::to_wstring(opts.tapCount) + L")")
-                : (L"Preparing NTT filter for " + fileLabel + L"... (" + windowShortName(opts.windowType)
-                    + L" / Taps: " + std::to_wstring(opts.tapCount) + L")");
-            emitStatus(prepMsg, L"", static_cast<double>(fileIndex) / totalFiles);
-            auto prepared = std::make_unique<NTTFilterDataGpu>();
-            if (!engine.prepareNTTFilter(opts.tapCount, opts.windowType, filterFrameCount, *prepared, cancelFlag, errorMsg)) {
-                return false;
+        if (useCpuBackend) {
+            if (!cachedCpuNTT || cachedCpuNTT->nttLen != neededLen || cachedCpuNTT->windowType != opts.windowType) {
+                cachedCpuNTT.reset();
+                std::wstring prepMsg = toe_l10n::isJapaneseUI()
+                    ? (fileLabel + L" 用 CPU NTTフィルタを準備中... (" + windowShortName(opts.windowType)
+                        + L" / タップ数: " + std::to_wstring(opts.tapCount) + L")")
+                    : (L"Preparing CPU NTT filter for " + fileLabel + L"... (" + windowShortName(opts.windowType)
+                        + L" / Taps: " + std::to_wstring(opts.tapCount) + L")");
+                emitStatus(prepMsg, L"", static_cast<double>(fileIndex) / totalFiles);
+                auto prepared = std::make_unique<NTTFilterDataCpu>();
+                if (!cpuEngine || !cpuEngine->prepareNTTFilter(opts.tapCount, opts.windowType, filterFrameCount, *prepared, cancelFlag, errorMsg)) {
+                    return false;
+                }
+                cachedCpuNTT = std::move(prepared);
             }
-            cachedNTT = std::move(prepared);
+        } else {
+            if (!cachedNTT || cachedNTT->nttLen != neededLen || cachedNTT->windowType != opts.windowType) {
+                cachedNTT.reset(); // Release old GPU buffers before allocating replacements
+                std::wstring prepMsg = toe_l10n::isJapaneseUI()
+                    ? (fileLabel + L" 用 NTTフィルタを準備中... (" + windowShortName(opts.windowType)
+                        + L" / タップ数: " + std::to_wstring(opts.tapCount) + L")")
+                    : (L"Preparing NTT filter for " + fileLabel + L"... (" + windowShortName(opts.windowType)
+                        + L" / Taps: " + std::to_wstring(opts.tapCount) + L")");
+                emitStatus(prepMsg, L"", static_cast<double>(fileIndex) / totalFiles);
+                auto prepared = std::make_unique<NTTFilterDataGpu>();
+                if (!gpuEngine || !gpuEngine->prepareNTTFilter(opts.tapCount, opts.windowType, filterFrameCount, *prepared, cancelFlag, errorMsg)) {
+                    return false;
+                }
+                cachedNTT = std::move(prepared);
+            }
         }
     }
 
@@ -348,18 +371,24 @@ bool processOneFile(
     std::vector<std::vector<int32_t>> outputChannels(channels);
     const bool isFloat = (opts.isFloatOutput != 0);
 
-    if (opts.precisionMode == TOE_PRECISION_ULTIMATE) {
+    if (usesNTT) {
         for (uint16_t c = 0; c < channels; ++c) {
             auto chProgress = [&](double p) {
                 double combined = (static_cast<double>(c) + p) / static_cast<double>(channels);
                 reportFilterProgress(combined);
             };
-            if (!engine.applyFilterNTT(filterInputs32[c], *cachedNTT, isFloat, outputChannels[c], chProgress, cancelFlag, errorMsg)) {
-                return false;
+            if (useCpuBackend) {
+                if (!cpuEngine || !cpuEngine->applyFilterNTT(filterInputs32[c], *cachedCpuNTT, isFloat, outputChannels[c], chProgress, cancelFlag, errorMsg)) {
+                    return false;
+                }
+            } else {
+                if (!gpuEngine || !gpuEngine->applyFilterNTT(filterInputs32[c], *cachedNTT, isFloat, outputChannels[c], chProgress, cancelFlag, errorMsg)) {
+                    return false;
+                }
             }
         }
     } else {
-        // Ultra / Balanced modes are for <=16-bit PCM only (convert left-justified Int32 to Int16)
+        // Conventional mode is for <=16-bit PCM only (convert left-justified Int32 to Int16)
         std::vector<std::vector<int16_t>> filterInputs16(channels);
         for (uint16_t c = 0; c < channels; ++c) {
             filterInputs16[c].resize(filterFrameCount);
@@ -385,7 +414,7 @@ bool processOneFile(
                     double combined = (static_cast<double>(cL) + p * static_cast<double>(groupCount)) / static_cast<double>(channels);
                     reportFilterProgress(combined);
                 };
-                if (!engine.applyFilterPacked(
+                if (!gpuEngine || !gpuEngine->applyFilterPacked(
                         filterInputs16[cL], inRPtr, *packedCoeffs,
                         static_cast<uint32_t>(opts.segmentSize), isFloat,
                         outputChannels[cL], outRRef, pairProgress, cancelFlag, errorMsg)) {
@@ -399,7 +428,7 @@ bool processOneFile(
                     double combined = (static_cast<double>(c) + p) / static_cast<double>(channels);
                     reportFilterProgress(combined);
                 };
-                if (!engine.applyFilterBlockSum(
+                if (!gpuEngine || !gpuEngine->applyFilterBlockSum(
                         filterInputs16[c], ultraCoeffs, static_cast<uint32_t>(opts.segmentSize), isFloat,
                         outputChannels[c], chProgress, cancelFlag, errorMsg)) {
                     return false;
@@ -431,6 +460,10 @@ bool processOneFile(
 
 extern "C" {
 
+TOE_API void __stdcall ToeSetLanguage(int32_t language) {
+    toe_l10n::setLanguage(language);
+}
+
 TOE_API int32_t __stdcall ToeGetGpuInfo(wchar_t* outBuffer, int32_t bufferChars) {
     int count = 0;
     cudaError_t err = cudaGetDeviceCount(&count);
@@ -451,6 +484,11 @@ TOE_API int32_t __stdcall ToeGetGpuInfo(wchar_t* outBuffer, int32_t bufferChars)
     oss << utf8OrAsciiToWide(prop.name) << L" (CUDA sm_" << prop.major << prop.minor << L", " << vramMB << L" MB)";
     copyWideString(outBuffer, bufferChars, oss.str());
     return 1;
+}
+
+TOE_API int32_t __stdcall ToeGetCpuInfo(wchar_t* outBuffer, int32_t bufferChars) {
+    copyWideString(outBuffer, bufferChars, cpu_ntt::queryCpuInfoText());
+    return cpu_ntt::supportsAvx2() ? 2 : 1;
 }
 
 TOE_API int32_t __stdcall ToeProbeWavFormat(const wchar_t* inputPath, ToeWavFormatInfo* outInfo) {
@@ -500,21 +538,30 @@ TOE_API int32_t __stdcall ToeProcessBatch(
         return -1;
     }
 
-    if (onStatus) onStatus(toe_l10n::tr(L"Initializing GPU filter engine...", L"GPUフィルタエンジンを初期化中..."), L"", 0.0, userData);
+    const bool usesNTT = (options->precisionMode == TOE_PRECISION_DEFAULT || options->precisionMode == TOE_PRECISION_COMPATIBLE);
+    const bool useCpuBackend = (options->precisionMode == TOE_PRECISION_COMPATIBLE);
 
-    FIRFilterEngine engine;
-    std::wstring initErr;
-    if (!engine.initialize(initErr)) {
-        copyWideString(outSummaryMessage, summaryChars, std::wstring(toe_l10n::tr(L"Error: ", L"エラー: ")) + initErr);
-        return -1;
+    std::unique_ptr<FIRFilterEngine> gpuEngine;
+    std::unique_ptr<FIRFilterCpuNTT> cpuEngine;
+    if (useCpuBackend) {
+        if (onStatus) onStatus(toe_l10n::tr(L"Initializing CPU NTT filter engine...", L"CPU NTT フィルタエンジンを初期化中..."), L"", 0.0, userData);
+        cpuEngine = std::make_unique<FIRFilterCpuNTT>();
+    } else {
+        if (onStatus) onStatus(toe_l10n::tr(L"Initializing GPU filter engine...", L"GPUフィルタエンジンを初期化中..."), L"", 0.0, userData);
+        gpuEngine = std::make_unique<FIRFilterEngine>();
+        std::wstring initErr;
+        if (!gpuEngine->initialize(initErr)) {
+            copyWideString(outSummaryMessage, summaryChars, std::wstring(toe_l10n::tr(L"Error: ", L"エラー: ")) + initErr);
+            return -1;
+        }
     }
 
-    std::vector<FilterCoeff> ultraCoeffs;
-    std::vector<BalancedCoeff> balancedCoeffs;
+    std::vector<FilterCoeff> conventionalCoeffs;
     std::unique_ptr<PackedCoeffsGpu> packedCoeffs;
     std::unique_ptr<NTTFilterDataGpu> cachedNTT;
+    std::unique_ptr<NTTFilterDataCpu> cachedCpuNTT;
 
-    if (options->precisionMode != TOE_PRECISION_ULTIMATE) {
+    if (!usesNTT) {
         std::wstring msg = toe_l10n::isJapaneseUI()
             ? (L"FIRフィルタ係数を生成中... (" + windowShortName(options->windowType)
                 + L" / タップ数: " + std::to_wstring(options->tapCount) + L")")
@@ -522,29 +569,14 @@ TOE_API int32_t __stdcall ToeProcessBatch(
                 + L" / Taps: " + std::to_wstring(options->tapCount) + L")");
         if (onStatus) onStatus(msg.c_str(), L"", 0.0, userData);
 
-        if (options->precisionMode == TOE_PRECISION_ULTRA) {
-            ultraCoeffs.resize(static_cast<size_t>(options->tapCount));
-            if (!createFilterCoeff(options->tapCount, options->windowType, ultraCoeffs.data(), cancelFlag)) {
-                copyWideString(outSummaryMessage, summaryChars, toe_l10n::tr(L"Processing cancelled", L"処理を中止しました"));
-                return -2;
-            }
-            auto packed = std::make_unique<PackedCoeffsGpu>();
-            std::wstring packErr;
-            if (engine.preparePackedUltra(ultraCoeffs, *packed, packErr)) {
-                packedCoeffs = std::move(packed);
-            }
-        } else if (options->precisionMode == TOE_PRECISION_BALANCED) {
-            balancedCoeffs.resize(static_cast<size_t>(options->tapCount));
-            if (!createFilterCoeff(options->tapCount, options->windowType, balancedCoeffs.data(), cancelFlag)) {
-                copyWideString(outSummaryMessage, summaryChars, toe_l10n::tr(L"Processing cancelled", L"処理を中止しました"));
-                return -2;
-            }
-            auto packed = std::make_unique<PackedCoeffsGpu>();
-            std::wstring packErr;
-            if (!engine.preparePackedBalanced(balancedCoeffs, *packed, packErr)) {
-                copyWideString(outSummaryMessage, summaryChars, std::wstring(toe_l10n::tr(L"Error: ", L"エラー: ")) + packErr);
-                return -1;
-            }
+        conventionalCoeffs.resize(static_cast<size_t>(options->tapCount));
+        if (!createFilterCoeff(options->tapCount, options->windowType, conventionalCoeffs.data(), cancelFlag)) {
+            copyWideString(outSummaryMessage, summaryChars, toe_l10n::tr(L"Processing cancelled", L"処理を中止しました"));
+            return -2;
+        }
+        auto packed = std::make_unique<PackedCoeffsGpu>();
+        std::wstring packErr;
+        if (gpuEngine->preparePackedConventional(conventionalCoeffs, *packed, packErr)) {
             packedCoeffs = std::move(packed);
         }
     }
@@ -588,7 +620,7 @@ TOE_API int32_t __stdcall ToeProcessBatch(
 
         bool ok = processOneFile(
             i, fileCount, paths[static_cast<size_t>(i)], outPath, paths,
-            *options, engine, ultraCoeffs, packedCoeffs.get(), cachedNTT,
+            *options, gpuEngine.get(), cpuEngine.get(), conventionalCoeffs, packedCoeffs.get(), cachedNTT, cachedCpuNTT,
             onStatus, onFileStatus, cancelFlag, userData, errMsg);
 
         if (ok) {
@@ -658,46 +690,43 @@ TOE_API int32_t __stdcall ToeProcessSingleFile(
         return -1;
     }
 
-    FIRFilterEngine engine;
+    const bool usesNTT = (options->precisionMode == TOE_PRECISION_DEFAULT || options->precisionMode == TOE_PRECISION_COMPATIBLE);
+    const bool useCpuBackend = (options->precisionMode == TOE_PRECISION_COMPATIBLE);
+
+    std::unique_ptr<FIRFilterEngine> gpuEngine;
+    std::unique_ptr<FIRFilterCpuNTT> cpuEngine;
     std::wstring errMsg;
-    if (!engine.initialize(errMsg)) {
-        copyWideString(outErrorMessage, errorChars, errMsg);
-        return -1;
-    }
-
-    std::vector<FilterCoeff> ultraCoeffs;
-    std::vector<BalancedCoeff> balancedCoeffs;
-    std::unique_ptr<PackedCoeffsGpu> packedCoeffs;
-    std::unique_ptr<NTTFilterDataGpu> cachedNTT;
-
-    if (options->precisionMode == TOE_PRECISION_ULTRA) {
-        ultraCoeffs.resize(static_cast<size_t>(options->tapCount));
-        if (!createFilterCoeff(options->tapCount, options->windowType, ultraCoeffs.data(), nullptr)) {
-            copyWideString(outErrorMessage, errorChars, toe_l10n::tr(L"Failed to prepare filter coefficients", L"フィルタ係数の生成に失敗しました"));
-            return -1;
-        }
-        auto packed = std::make_unique<PackedCoeffsGpu>();
-        if (engine.preparePackedUltra(ultraCoeffs, *packed, errMsg)) {
-            packedCoeffs = std::move(packed);
-        }
-    } else if (options->precisionMode == TOE_PRECISION_BALANCED) {
-        balancedCoeffs.resize(static_cast<size_t>(options->tapCount));
-        if (!createFilterCoeff(options->tapCount, options->windowType, balancedCoeffs.data(), nullptr)) {
-            copyWideString(outErrorMessage, errorChars, toe_l10n::tr(L"Failed to prepare filter coefficients", L"フィルタ係数の生成に失敗しました"));
-            return -1;
-        }
-        auto packed = std::make_unique<PackedCoeffsGpu>();
-        if (!engine.preparePackedBalanced(balancedCoeffs, *packed, errMsg)) {
+    if (useCpuBackend) {
+        cpuEngine = std::make_unique<FIRFilterCpuNTT>();
+    } else {
+        gpuEngine = std::make_unique<FIRFilterEngine>();
+        if (!gpuEngine->initialize(errMsg)) {
             copyWideString(outErrorMessage, errorChars, errMsg);
             return -1;
         }
-        packedCoeffs = std::move(packed);
+    }
+
+    std::vector<FilterCoeff> conventionalCoeffs;
+    std::unique_ptr<PackedCoeffsGpu> packedCoeffs;
+    std::unique_ptr<NTTFilterDataGpu> cachedNTT;
+    std::unique_ptr<NTTFilterDataCpu> cachedCpuNTT;
+
+    if (!usesNTT) {
+        conventionalCoeffs.resize(static_cast<size_t>(options->tapCount));
+        if (!createFilterCoeff(options->tapCount, options->windowType, conventionalCoeffs.data(), nullptr)) {
+            copyWideString(outErrorMessage, errorChars, toe_l10n::tr(L"Failed to prepare filter coefficients", L"フィルタ係数の生成に失敗しました"));
+            return -1;
+        }
+        auto packed = std::make_unique<PackedCoeffsGpu>();
+        if (gpuEngine->preparePackedConventional(conventionalCoeffs, *packed, errMsg)) {
+            packedCoeffs = std::move(packed);
+        }
     }
 
     std::vector<std::wstring> singleList{ inputPath };
     bool ok = processOneFile(
         0, 1, inputPath, outputPath, singleList,
-        *options, engine, ultraCoeffs, packedCoeffs.get(), cachedNTT,
+        *options, gpuEngine.get(), cpuEngine.get(), conventionalCoeffs, packedCoeffs.get(), cachedNTT, cachedCpuNTT,
         onStatus, nullptr, nullptr, userData, errMsg);
     if (!ok) {
         copyWideString(outErrorMessage, errorChars, errMsg);

@@ -71,13 +71,10 @@ private:
 };
 
 struct PackedCoeffsGpu {
-    CudaBuffer<FilterCoeff> packedUltra;
-    CudaBuffer<FilterCoeff> centerUltra;
-    CudaBuffer<BalancedCoeff> packedBalanced;
-    CudaBuffer<BalancedCoeff> centerBalanced;
+    CudaBuffer<FilterCoeff> packedCoeffs;
+    CudaBuffer<FilterCoeff> centerCoeff;
     uint32_t strideJ = 0;
     uint32_t dDiv8 = 0;
-    ToePrecisionMode mode = TOE_PRECISION_ULTRA;
 };
 
 struct NTTFilterDataGpu {
@@ -100,8 +97,7 @@ public:
 
     static uint32_t recommendedNTTLength(int tapNum, size_t origFrames);
 
-    bool preparePackedUltra(const std::vector<FilterCoeff>& coeffs, PackedCoeffsGpu& outPacked, std::wstring& errorMsg);
-    bool preparePackedBalanced(const std::vector<BalancedCoeff>& coeffs, PackedCoeffsGpu& outPacked, std::wstring& errorMsg);
+    bool preparePackedConventional(const std::vector<FilterCoeff>& coeffs, PackedCoeffsGpu& outPacked, std::wstring& errorMsg);
     bool prepareNTTFilter(
         int tapNum,
         int32_t windowType,

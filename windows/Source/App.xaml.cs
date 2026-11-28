@@ -6,60 +6,141 @@
 //  https://github.com/AEAX-Dev
 //
 
+using System.ComponentModel;
 using System.Globalization;
 using System.Resources;
 using Microsoft.UI.Xaml;
 
 namespace TrueOversample;
 
-public static class AppLocalization
+public enum AppLanguage
 {
+    English,
+    Japanese
+}
+
+public sealed class AppLocalization : INotifyPropertyChanged
+{
+    public static AppLocalization Instance { get; } = new();
+
     private static readonly ResourceManager Manager =
         new("TrueOversample.Strings.Resources", typeof(AppLocalization).Assembly);
 
+    private static readonly string SettingsDir =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TrueOversample");
+    private static readonly string LanguageFilePath =
+        Path.Combine(SettingsDir, "language.txt");
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public event Action? LanguageChanged;
+
+    private AppLanguage _currentLanguage;
+    private CultureInfo _culture;
+
+    public AppLanguage CurrentLanguage
+    {
+        get => _currentLanguage;
+        set
+        {
+            if (_currentLanguage == value) return;
+            _currentLanguage = value;
+            _culture = CultureFor(value);
+            SaveLanguage(value);
+            NativeEngine.SetLanguage(value);
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+            LanguageChanged?.Invoke();
+        }
+    }
+
+    public bool IsEnglish => _currentLanguage == AppLanguage.English;
+    public bool IsJapanese => _currentLanguage == AppLanguage.Japanese;
+
+    private AppLocalization()
+    {
+        _currentLanguage = ResolveInitialLanguage();
+        _culture = CultureFor(_currentLanguage);
+        NativeEngine.SetLanguage(_currentLanguage);
+    }
+
+    private static CultureInfo CultureFor(AppLanguage language) =>
+        language == AppLanguage.Japanese ? new CultureInfo("ja") : new CultureInfo("en");
+
+    private static AppLanguage ResolveInitialLanguage()
+    {
+        try
+        {
+            if (File.Exists(LanguageFilePath))
+            {
+                string saved = File.ReadAllText(LanguageFilePath).Trim().ToLowerInvariant();
+                if (saved == "ja") return AppLanguage.Japanese;
+                if (saved == "en") return AppLanguage.English;
+            }
+        }
+        catch
+        {
+            // Fall back to system UI culture if settings file cannot be read
+        }
+        return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("ja", StringComparison.OrdinalIgnoreCase)
+            ? AppLanguage.Japanese
+            : AppLanguage.English;
+    }
+
+    private static void SaveLanguage(AppLanguage language)
+    {
+        try
+        {
+            Directory.CreateDirectory(SettingsDir);
+            File.WriteAllText(LanguageFilePath, language == AppLanguage.Japanese ? "ja" : "en");
+        }
+        catch
+        {
+            // Ignore persistence errors
+        }
+    }
+
     public static string Get(string key) =>
-        Manager.GetString(key, CultureInfo.CurrentUICulture) ?? key;
+        Manager.GetString(key, Instance._culture) ?? key;
 
     public static string Format(string key, params object[] args) =>
-        string.Format(CultureInfo.CurrentCulture, Get(key), args);
+        string.Format(Instance._culture, Get(key), args);
 
-    // XAML static bindings
-    public static string DropWavHint => Get(nameof(DropWavHint));
-    public static string SelectFiles => Get(nameof(SelectFiles));
-    public static string SortByName => Get(nameof(SortByName));
-    public static string SortByNameToolTip => Get(nameof(SortByNameToolTip));
-    public static string Add => Get(nameof(Add));
-    public static string Clear => Get(nameof(Clear));
-    public static string MoveUp => Get(nameof(MoveUp));
-    public static string MoveDown => Get(nameof(MoveDown));
-    public static string RemoveFromList => Get(nameof(RemoveFromList));
-    public static string OutputFolderLabel => Get(nameof(OutputFolderLabel));
-    public static string Choose => Get(nameof(Choose));
-    public static string FilterTapsLabel => Get(nameof(FilterTapsLabel));
-    public static string WindowFunctionLabel => Get(nameof(WindowFunctionLabel));
-    public static string WindowFunctionToolTip => Get(nameof(WindowFunctionToolTip));
-    public static string WindowHannDefault => Get(nameof(WindowHannDefault));
-    public static string WindowKaiser15 => Get(nameof(WindowKaiser15));
-    public static string WindowKaiser18 => Get(nameof(WindowKaiser18));
-    public static string WindowKaiser22 => Get(nameof(WindowKaiser22));
-    public static string OutputFormatLabel => Get(nameof(OutputFormatLabel));
-    public static string OutputFormatInt32Default => Get(nameof(OutputFormatInt32Default));
-    public static string OutputFormatFloat32 => Get(nameof(OutputFormatFloat32));
-    public static string PrecisionSpeedLabel => Get(nameof(PrecisionSpeedLabel));
-    public static string NttLockedNotice => Get(nameof(NttLockedNotice));
-    public static string DirectSumCountLabel => Get(nameof(DirectSumCountLabel));
-    public static string Segment16 => Get(nameof(Segment16));
-    public static string Segment32 => Get(nameof(Segment32));
-    public static string Segment64 => Get(nameof(Segment64));
-    public static string Segment128 => Get(nameof(Segment128));
-    public static string Segment256 => Get(nameof(Segment256));
-    public static string Segment512 => Get(nameof(Segment512));
-    public static string Segment1024 => Get(nameof(Segment1024));
-    public static string Segment2048 => Get(nameof(Segment2048));
-    public static string Segment4096 => Get(nameof(Segment4096));
-    public static string GaplessLabel => Get(nameof(GaplessLabel));
-    public static string GaplessToolTip => Get(nameof(GaplessToolTip));
-    public static string Cancel => Get(nameof(Cancel));
+    // XAML live-updating bindings
+    public string LanguageMenuLabel => Get(nameof(LanguageMenuLabel));
+    public string DropWavHint => Get(nameof(DropWavHint));
+    public string SelectFiles => Get(nameof(SelectFiles));
+    public string SortByName => Get(nameof(SortByName));
+    public string SortByNameToolTip => Get(nameof(SortByNameToolTip));
+    public string Add => Get(nameof(Add));
+    public string Clear => Get(nameof(Clear));
+    public string MoveUp => Get(nameof(MoveUp));
+    public string MoveDown => Get(nameof(MoveDown));
+    public string RemoveFromList => Get(nameof(RemoveFromList));
+    public string OutputFolderLabel => Get(nameof(OutputFolderLabel));
+    public string Choose => Get(nameof(Choose));
+    public string FilterTapsLabel => Get(nameof(FilterTapsLabel));
+    public string WindowFunctionLabel => Get(nameof(WindowFunctionLabel));
+    public string WindowFunctionToolTip => Get(nameof(WindowFunctionToolTip));
+    public string WindowHannDefault => Get(nameof(WindowHannDefault));
+    public string WindowKaiser15 => Get(nameof(WindowKaiser15));
+    public string WindowKaiser18 => Get(nameof(WindowKaiser18));
+    public string WindowKaiser22 => Get(nameof(WindowKaiser22));
+    public string OutputFormatLabel => Get(nameof(OutputFormatLabel));
+    public string OutputFormatInt32Default => Get(nameof(OutputFormatInt32Default));
+    public string OutputFormatFloat32 => Get(nameof(OutputFormatFloat32));
+    public string ProcessingModeLabel => Get(nameof(ProcessingModeLabel));
+    public string DirectSumCountLabel => Get(nameof(DirectSumCountLabel));
+    public string Segment16 => Get(nameof(Segment16));
+    public string Segment32 => Get(nameof(Segment32));
+    public string Segment64 => Get(nameof(Segment64));
+    public string Segment128 => Get(nameof(Segment128));
+    public string Segment256 => Get(nameof(Segment256));
+    public string Segment512 => Get(nameof(Segment512));
+    public string Segment1024 => Get(nameof(Segment1024));
+    public string Segment2048 => Get(nameof(Segment2048));
+    public string Segment4096 => Get(nameof(Segment4096));
+    public string GaplessLabel => Get(nameof(GaplessLabel));
+    public string GaplessToolTip => Get(nameof(GaplessToolTip));
+    public string Cancel => Get(nameof(Cancel));
 }
 
 public partial class App : Application

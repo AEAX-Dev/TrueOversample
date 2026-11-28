@@ -9,6 +9,7 @@
 using System.Runtime.InteropServices;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
@@ -37,6 +38,34 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
 
         ApplyInitialWindowBounds();
+
+        AppLocalization.Instance.LanguageChanged += OnLanguageChanged;
+        Closed += (_, _) => AppLocalization.Instance.LanguageChanged -= OnLanguageChanged;
+    }
+
+    private void OnLanguageChanged()
+    {
+        RefreshComboBoxSelectionDisplay(WindowComboBox);
+        RefreshComboBoxSelectionDisplay(OutputFormatComboBox);
+        RefreshComboBoxSelectionDisplay(SegmentComboBox);
+    }
+
+    private static void RefreshComboBoxSelectionDisplay(ComboBox comboBox)
+    {
+        int idx = comboBox.SelectedIndex;
+        if (idx < 0) return;
+        comboBox.SelectedIndex = -1;
+        comboBox.SelectedIndex = idx;
+    }
+
+    private void LanguageEnglish_Click(object sender, RoutedEventArgs e)
+    {
+        AppLocalization.Instance.CurrentLanguage = AppLanguage.English;
+    }
+
+    private void LanguageJapanese_Click(object sender, RoutedEventArgs e)
+    {
+        AppLocalization.Instance.CurrentLanguage = AppLanguage.Japanese;
     }
 
     private void ApplyInitialWindowBounds()
@@ -46,8 +75,8 @@ public sealed partial class MainWindow : Window
         double scale = dpi > 0 ? dpi / 96.0 : 1.0;
 
         // Target client size in DIPs so all controls fit without scrolling at any DPI scale
-        const double targetDipWidth = 620.0;
-        const double targetDipHeight = 840.0;
+        const double targetDipWidth = 640.0;
+        const double targetDipHeight = 845.0;
 
         int clientWidth = (int)Math.Round(targetDipWidth * scale);
         int clientHeight = (int)Math.Round(targetDipHeight * scale);

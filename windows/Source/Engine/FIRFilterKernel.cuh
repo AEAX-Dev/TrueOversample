@@ -13,7 +13,7 @@
 
 namespace cuda_fir {
 
-cudaError_t launchFirUltraPackedStereo(
+cudaError_t launchFirConventionalPackedStereo(
     const int16_t* d_inputL,
     const int16_t* d_inputR,
     const FilterCoeff* d_coeffsPacked,
@@ -30,42 +30,10 @@ cudaError_t launchFirUltraPackedStereo(
     uint32_t isFloatOutput,
     cudaStream_t stream);
 
-cudaError_t launchFirUltraPackedMono(
+cudaError_t launchFirConventionalPackedMono(
     const int16_t* d_inputL,
     const FilterCoeff* d_coeffsPacked,
     const FilterCoeff* d_centerCoeff,
-    int32_t* d_outLChunk,
-    uint32_t strideJ,
-    uint32_t dDiv8,
-    uint32_t paddedInputSize,
-    uint32_t origFrames,
-    uint32_t startFrame,
-    uint32_t chunkFrames,
-    uint32_t segmentSize,
-    uint32_t isFloatOutput,
-    cudaStream_t stream);
-
-cudaError_t launchFirBalancedPackedStereo(
-    const int16_t* d_inputL,
-    const int16_t* d_inputR,
-    const BalancedCoeff* d_coeffsPacked,
-    const BalancedCoeff* d_centerCoeff,
-    int32_t* d_outLChunk,
-    int32_t* d_outRChunk,
-    uint32_t strideJ,
-    uint32_t dDiv8,
-    uint32_t paddedInputSize,
-    uint32_t origFrames,
-    uint32_t startFrame,
-    uint32_t chunkFrames,
-    uint32_t segmentSize,
-    uint32_t isFloatOutput,
-    cudaStream_t stream);
-
-cudaError_t launchFirBalancedPackedMono(
-    const int16_t* d_inputL,
-    const BalancedCoeff* d_coeffsPacked,
-    const BalancedCoeff* d_centerCoeff,
     int32_t* d_outLChunk,
     uint32_t strideJ,
     uint32_t dDiv8,

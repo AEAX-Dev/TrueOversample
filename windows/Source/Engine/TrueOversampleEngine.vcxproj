@@ -105,6 +105,7 @@
     <ClInclude Include="TrueOversampleAPI.h" />
     <ClInclude Include="FilterCoeffs.h" />
     <ClInclude Include="FIRFilterEngine.h" />
+    <ClInclude Include="FIRFilterCpuNTT.h" />
     <ClInclude Include="FIRFilterKernel.cuh" />
     <ClInclude Include="Localization.h" />
     <ClInclude Include="WavAudioIO.h" />
@@ -112,6 +113,10 @@
   <ItemGroup>
     <ClCompile Include="FilterCoeffs.cpp" />
     <ClCompile Include="FIRFilterEngine.cpp" />
+    <ClCompile Include="FIRFilterCpuNTT.cpp" />
+    <ClCompile Include="FIRFilterCpuNTT_AVX2.cpp">
+      <EnableEnhancedInstructionSet>AdvancedVectorExtensions2</EnableEnhancedInstructionSet>
+    </ClCompile>
     <ClCompile Include="TrueOversampleCore.cpp" />
     <ClCompile Include="WavAudioIO.cpp" />
   </ItemGroup>

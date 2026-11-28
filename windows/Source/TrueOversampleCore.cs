@@ -18,6 +18,10 @@ namespace TrueOversample;
 
 public sealed class TrueOversampleCore : INotifyPropertyChanged
 {
+    private const string ModeDefaultLabel = "Default (Ultra precision, GPU, NTT)";
+    private const string ModeCompatibleLabel = "Compatible (Ultra precision, CPU, NTT)";
+    private const string ModeConventionalLabel = "Conventional (High precision, GPU, Multiply-Accumulate)";
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private readonly DispatcherQueue _dispatcher;
@@ -25,8 +29,15 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
 
     public ObservableCollection<AudioFileItem> FileItems { get; } = new();
 
-    public int[] TapOptions { get; } = { 4097, 8193, 65537, 262145, 1048577, 2097153 };
+    public int[] TapOptions { get; } = { 16385, 32769, 65537, 131073, 262145, 524289, 1048577, 2097153 };
     public int[] SegmentSizeOptions { get; } = { 16, 32, 64, 128, 256, 512, 1024, 2048, 4096 };
+
+    public ObservableCollection<string> ProcessingModeOptions { get; } = new()
+    {
+        ModeDefaultLabel,
+        ModeCompatibleLabel,
+        ModeConventionalLabel
+    };
 
     private string? _outputDirectoryPath;
     public string? OutputDirectoryPath
@@ -51,40 +62,60 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
         : AppLocalization.Get("OutputDirNotSelected");
     public string OutputDirectoryToolTip => _outputDirectoryPath ?? AppLocalization.Get("OutputDirNotSelectedToolTip");
 
-    private int _selectedTapCountIndex = 2; // 65,537 (2^16 + 1)
+    private int _selectedTapCountIndex = 2; // 65537 (2^16 + 1)
     public int SelectedTapCountIndex
     {
         get => _selectedTapCountIndex;
-        set { if (_selectedTapCountIndex != value) { _selectedTapCountIndex = value; OnPropertyChanged(); } }
+        set
+        {
+            if (value < 0 || value >= TapOptions.Length) return;
+            if (_selectedTapCountIndex != value) { _selectedTapCountIndex = value; OnPropertyChanged(); }
+        }
     }
 
     private int _selectedWindowTypeIndex = 0; // Hann window (default)
     public int SelectedWindowTypeIndex
     {
         get => _selectedWindowTypeIndex;
-        set { if (_selectedWindowTypeIndex != value) { _selectedWindowTypeIndex = value; OnPropertyChanged(); } }
+        set
+        {
+            if (value < 0) return;
+            if (_selectedWindowTypeIndex != value) { _selectedWindowTypeIndex = value; OnPropertyChanged(); }
+        }
     }
 
     private int _selectedOutputFormatIndex = 0; // 32bit Int
     public int SelectedOutputFormatIndex
     {
         get => _selectedOutputFormatIndex;
-        set { if (_selectedOutputFormatIndex != value) { _selectedOutputFormatIndex = value; OnPropertyChanged(); } }
+        set
+        {
+            if (value < 0) return;
+            if (_selectedOutputFormatIndex != value) { _selectedOutputFormatIndex = value; OnPropertyChanged(); }
+        }
     }
 
-    private int _selectedPrecisionModeIndex = 0; // Ultimate
+    private string _gpuInfoRaw = "";
+    private string _cpuInfoRaw = "";
+
+    private int _selectedPrecisionModeIndex = 0; // 0 = Default (GPU NTT), 1 = Compatible (CPU NTT), 2 = Conventional (GPU MAC)
     public int SelectedPrecisionModeIndex
     {
         get => _selectedPrecisionModeIndex;
         set
         {
-            int effective = (RequiresNttMode && value != 0) ? 0 : value;
+            if (value < 0) return;
+            int effective = (RequiresNttMode && value == (int)ToePrecisionMode.Conventional)
+                ? (_isGpuAvailable ? (int)ToePrecisionMode.Default : (int)ToePrecisionMode.Compatible)
+                : value;
             if (_selectedPrecisionModeIndex != effective)
             {
                 _selectedPrecisionModeIndex = effective;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(UsesNttMode));
                 OnPropertyChanged(nameof(IsSegmentSizeEnabled));
                 OnPropertyChanged(nameof(SegmentRowOpacity));
+                UpdateDeviceInfoBadge();
             }
             else if (effective != value)
             {
@@ -97,7 +128,11 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
     public int SelectedSegmentSizeIndex
     {
         get => _selectedSegmentSizeIndex;
-        set { if (_selectedSegmentSizeIndex != value) { _selectedSegmentSizeIndex = value; OnPropertyChanged(); } }
+        set
+        {
+            if (value < 0 || value >= SegmentSizeOptions.Length) return;
+            if (_selectedSegmentSizeIndex != value) { _selectedSegmentSizeIndex = value; OnPropertyChanged(); }
+        }
     }
 
     private bool _useAdjacentTrackPadding;
@@ -156,11 +191,18 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
 
     public Visibility SpeedVisibility => string.IsNullOrEmpty(_speedMessage) ? Visibility.Collapsed : Visibility.Visible;
 
+    private Func<string> _statusMessageProvider = () => AppLocalization.Get("DropOrSelectPrompt");
     private string _statusMessage = AppLocalization.Get("DropOrSelectPrompt");
     public string StatusMessage
     {
         get => _statusMessage;
         set { if (_statusMessage != value) { _statusMessage = value; OnPropertyChanged(); } }
+    }
+
+    private void SetStatusMessage(Func<string> provider)
+    {
+        _statusMessageProvider = provider;
+        StatusMessage = provider();
     }
 
     private string _gpuInfoText = AppLocalization.Get("CheckingCudaGpu");
@@ -188,7 +230,6 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
                 _isProcessing = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(IsNotProcessing));
-                OnPropertyChanged(nameof(IsPrecisionModeEnabled));
                 OnPropertyChanged(nameof(IsGaplessEnabled));
                 OnPropertyChanged(nameof(IsSegmentSizeEnabled));
                 OnPropertyChanged(nameof(SegmentRowOpacity));
@@ -205,13 +246,15 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
     private static readonly SolidColorBrush GaplessWarningBrush = new(Color.FromArgb(255, 243, 156, 18));
 
     public bool RequiresNttMode => FileItems.Any(x => x.RequiresNtt);
+    public bool UsesNttMode => _selectedPrecisionModeIndex == (int)ToePrecisionMode.Default
+        || _selectedPrecisionModeIndex == (int)ToePrecisionMode.Compatible;
     public bool HasMixedSampleRates => FileItems.Where(x => x.SampleRate.HasValue).Select(x => x.SampleRate!.Value).Distinct().Count() > 1;
     public bool HasMixedBitDepths => FileItems.Where(x => !string.IsNullOrEmpty(x.BitDepthLabel)).Select(x => x.BitDepthLabel).Distinct().Count() > 1;
     public bool IsGaplessDisabled => HasMixedSampleRates || HasMixedBitDepths;
 
     public bool IsNotProcessing => !_isProcessing;
-    public bool IsPrecisionModeEnabled => !_isProcessing && !RequiresNttMode;
     public Visibility NttNoticeVisibility => RequiresNttMode ? Visibility.Visible : Visibility.Collapsed;
+    public string NttNoticeText => AppLocalization.Get("NttRestrictedNotice");
     public bool IsGaplessEnabled => !_isProcessing && !IsGaplessDisabled;
     public string GaplessSubtitleText => (HasMixedSampleRates, HasMixedBitDepths) switch
     {
@@ -222,8 +265,8 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
     };
     public Brush GaplessSubtitleBrush => IsGaplessDisabled ? GaplessWarningBrush : GaplessNormalBrush;
 
-    public bool IsSegmentSizeEnabled => !_isProcessing && _selectedPrecisionModeIndex != 0;
-    public double SegmentRowOpacity => _selectedPrecisionModeIndex == 0 ? 0.45 : 1.0;
+    public bool IsSegmentSizeEnabled => !_isProcessing && !UsesNttMode;
+    public double SegmentRowOpacity => UsesNttMode ? 0.45 : 1.0;
     public bool CanStart => !_isProcessing && FileItems.Count > 0;
     public Visibility EmptyStateVisibility => FileItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility FileListVisibility => FileItems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -245,9 +288,50 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
     public TrueOversampleCore(DispatcherQueue dispatcher)
     {
         _dispatcher = dispatcher;
-        var (ok, info) = NativeEngine.GetGpuInfo();
+        var (ok, gpuInfo) = NativeEngine.GetGpuInfo();
+        var (_, cpuInfo) = NativeEngine.GetCpuInfo();
         IsGpuAvailable = ok;
-        GpuInfoText = ok ? $"CUDA: {info}" : info;
+        _gpuInfoRaw = gpuInfo;
+        _cpuInfoRaw = cpuInfo;
+
+        // Default to GPU (CUDA) NTT when available; automatically fall back to Compatible (CPU NTT) otherwise
+        _selectedPrecisionModeIndex = ok ? (int)ToePrecisionMode.Default : (int)ToePrecisionMode.Compatible;
+        UpdateDeviceInfoBadge();
+
+        AppLocalization.Instance.LanguageChanged += RefreshLocalizedMessages;
+    }
+
+    public void RefreshLocalizedMessages()
+    {
+        var (ok, gpuInfo) = NativeEngine.GetGpuInfo();
+        IsGpuAvailable = ok;
+        _gpuInfoRaw = gpuInfo;
+        UpdateDeviceInfoBadge();
+
+        StatusMessage = _statusMessageProvider();
+        OnPropertyChanged(nameof(OutputDirectoryDisplay));
+        OnPropertyChanged(nameof(OutputDirectoryToolTip));
+        OnPropertyChanged(nameof(NttNoticeText));
+        OnPropertyChanged(nameof(GaplessSubtitleText));
+        OnPropertyChanged(nameof(FileListHeaderText));
+        OnPropertyChanged(nameof(StartButtonTitle));
+
+        foreach (var item in FileItems)
+        {
+            item.RefreshLocalization();
+        }
+    }
+
+    private void UpdateDeviceInfoBadge()
+    {
+        if (_selectedPrecisionModeIndex == (int)ToePrecisionMode.Compatible)
+        {
+            GpuInfoText = $"CPU: {_cpuInfoRaw}";
+        }
+        else
+        {
+            GpuInfoText = _isGpuAvailable ? $"CUDA: {_gpuInfoRaw}" : _gpuInfoRaw;
+        }
     }
 
     public void AddPaths(IEnumerable<string> paths)
@@ -319,17 +403,23 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
 
         if (addedCount > 0)
         {
-            string msg = AppLocalization.Format("AddedFilesFormat", addedCount, FileItems.Count);
-            if (skippedCount > 0) msg += AppLocalization.Format("SkippedNonWavFormat", skippedCount);
-            StatusMessage = msg;
+            int finalAdded = addedCount;
+            int totalCount = FileItems.Count;
+            int finalSkipped = skippedCount;
+            SetStatusMessage(() =>
+            {
+                string msg = AppLocalization.Format("AddedFilesFormat", finalAdded, totalCount);
+                if (finalSkipped > 0) msg += AppLocalization.Format("SkippedNonWavFormat", finalSkipped);
+                return msg;
+            });
         }
         else if (duplicateCount > 0)
         {
-            StatusMessage = AppLocalization.Get("FilesAlreadyInList");
+            SetStatusMessage(() => AppLocalization.Get("FilesAlreadyInList"));
         }
         else if (skippedCount > 0)
         {
-            StatusMessage = AppLocalization.Get("ErrorOnlyWavAllowed");
+            SetStatusMessage(() => AppLocalization.Get("ErrorOnlyWavAllowed"));
         }
     }
 
@@ -338,9 +428,15 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
         if (IsProcessing) return;
         FileItems.Remove(item);
         RefreshFileListBindings();
-        StatusMessage = FileItems.Count == 0
-            ? AppLocalization.Get("DropOrSelectPrompt")
-            : AppLocalization.Format("TargetFilesStatusFormat", FileItems.Count);
+        if (FileItems.Count == 0)
+        {
+            SetStatusMessage(() => AppLocalization.Get("DropOrSelectPrompt"));
+        }
+        else
+        {
+            int count = FileItems.Count;
+            SetStatusMessage(() => AppLocalization.Format("TargetFilesStatusFormat", count));
+        }
     }
 
     public void MoveFile(AudioFileItem item, int offset)
@@ -370,13 +466,13 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
         Progress = 0.0;
         SpeedMessage = "";
         RefreshFileListBindings();
-        StatusMessage = AppLocalization.Get("DropOrSelectPrompt");
+        SetStatusMessage(() => AppLocalization.Get("DropOrSelectPrompt"));
     }
 
     public void CancelOversampling()
     {
         _cts?.Cancel();
-        StatusMessage = AppLocalization.Get("StoppingProcessing");
+        SetStatusMessage(() => AppLocalization.Get("StoppingProcessing"));
     }
 
     public async Task StartOversamplingAsync(Func<Task<string?>> pickOutputFolderAsync)
@@ -384,7 +480,7 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
         if (IsProcessing) return;
         if (FileItems.Count == 0)
         {
-            StatusMessage = AppLocalization.Get("ErrorNoFilesSelected");
+            SetStatusMessage(() => AppLocalization.Get("ErrorNoFilesSelected"));
             return;
         }
 
@@ -393,7 +489,7 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
             var picked = await pickOutputFolderAsync();
             if (string.IsNullOrWhiteSpace(picked))
             {
-                StatusMessage = AppLocalization.Get("OutputFolderSelectionCancelled");
+                SetStatusMessage(() => AppLocalization.Get("OutputFolderSelectionCancelled"));
                 return;
             }
             OutputDirectoryPath = picked;
@@ -410,7 +506,9 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
         EnforceConstraintsIfNeeded();
 
         var inputPaths = FileItems.Select(x => x.FilePath).ToList();
-        int effectivePrecisionMode = RequiresNttMode ? 0 : SelectedPrecisionModeIndex;
+        int effectivePrecisionMode = (RequiresNttMode && SelectedPrecisionModeIndex == (int)ToePrecisionMode.Conventional)
+            ? (_isGpuAvailable ? (int)ToePrecisionMode.Default : (int)ToePrecisionMode.Compatible)
+            : SelectedPrecisionModeIndex;
         bool effectiveGapless = !IsGaplessDisabled && UseAdjacentTrackPadding;
         var options = new ToeBatchOptions
         {
@@ -436,7 +534,11 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
                 {
                     _dispatcher.TryEnqueue(() =>
                     {
-                        if (!string.IsNullOrEmpty(msg)) StatusMessage = msg;
+                        if (!string.IsNullOrEmpty(msg))
+                        {
+                            string captured = msg;
+                            SetStatusMessage(() => captured);
+                        }
                         SpeedMessage = speed ?? "";
                         Progress = Math.Clamp(overall, 0.0, 1.0);
                     });
@@ -459,9 +561,18 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
                 return NativeEngine.ProcessBatch(inputPaths, outDir, options, onStatus, onFile, ct);
             });
 
-            StatusMessage = string.IsNullOrWhiteSpace(summary)
-                ? (rc == 0 ? AppLocalization.Get("DoneFallback") : AppLocalization.Get("ProcessingFinishedFallback"))
-                : summary;
+            if (string.IsNullOrWhiteSpace(summary))
+            {
+                int finalRc = rc;
+                SetStatusMessage(() => finalRc == 0
+                    ? AppLocalization.Get("DoneFallback")
+                    : AppLocalization.Get("ProcessingFinishedFallback"));
+            }
+            else
+            {
+                string finalSummary = summary;
+                SetStatusMessage(() => finalSummary);
+            }
 
             if (rc == 0)
             {
@@ -474,7 +585,8 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            StatusMessage = AppLocalization.Format("ErrorOccurredFormat", ex.Message);
+            string errMsg = ex.Message;
+            SetStatusMessage(() => AppLocalization.Format("ErrorOccurredFormat", errMsg));
             Progress = 0.0;
         }
         finally
@@ -486,12 +598,34 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
         }
     }
 
+    private void SyncProcessingModeOptions()
+    {
+        bool needsNtt = RequiresNttMode;
+        if (needsNtt)
+        {
+            if (_selectedPrecisionModeIndex == (int)ToePrecisionMode.Conventional)
+            {
+                SelectedPrecisionModeIndex = _isGpuAvailable
+                    ? (int)ToePrecisionMode.Default
+                    : (int)ToePrecisionMode.Compatible;
+            }
+            if (ProcessingModeOptions.Count > 2)
+            {
+                ProcessingModeOptions.RemoveAt(2);
+            }
+        }
+        else
+        {
+            if (ProcessingModeOptions.Count == 2)
+            {
+                ProcessingModeOptions.Add(ModeConventionalLabel);
+            }
+        }
+    }
+
     private void EnforceConstraintsIfNeeded()
     {
-        if (RequiresNttMode && _selectedPrecisionModeIndex != 0)
-        {
-            SelectedPrecisionModeIndex = 0;
-        }
+        SyncProcessingModeOptions();
         if (IsGaplessDisabled && _useAdjacentTrackPadding)
         {
             UseAdjacentTrackPadding = false;
@@ -509,8 +643,8 @@ public sealed class TrueOversampleCore : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanStart));
         OnPropertyChanged(nameof(StartButtonTitle));
         OnPropertyChanged(nameof(RequiresNttMode));
-        OnPropertyChanged(nameof(IsPrecisionModeEnabled));
         OnPropertyChanged(nameof(NttNoticeVisibility));
+        OnPropertyChanged(nameof(NttNoticeText));
         OnPropertyChanged(nameof(HasMixedSampleRates));
         OnPropertyChanged(nameof(HasMixedBitDepths));
         OnPropertyChanged(nameof(IsGaplessDisabled));
