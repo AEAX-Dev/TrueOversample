@@ -9,17 +9,11 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// Coefficient type (must match Swift/C++ layout)
+// Coefficient type for Conventional mode (must match Swift/C++ layout)
 struct FilterCoeff {
     long    hi; // High integer component (scaled integer value)
     float   lo; // Low residual component (fractional remainder, FP32)
     int     padding;
-};
-
-// Balanced mode coefficient type (32-bit int + 32-bit float = 8 bytes)
-struct BalancedCoeff {
-    int     hi;
-    float   lo;
 };
 
 // Online pairwise adder (Levels=16 supports up to 65,536 segments)
@@ -62,7 +56,7 @@ struct PairwiseAdderT {
     }
 };
 
-// Shared final rounding & format conversion for Ultra / Balanced modes (ScaleDiff=0: 50-bit scale, ScaleDiff=17: 33-bit scale)
+// Final rounding & format conversion for Conventional mode (ScaleDiff=0: 50-bit scale)
 template <int ScaleDiff>
 inline int32_t finalize_output(long final_hi, float final_lo, uint is_float_output) {
     constexpr int full_scale_exp = 62 - ScaleDiff;
@@ -162,7 +156,7 @@ inline void accum_edge_tap(
     }
 }
 
-// Shared Ultra / Balanced kernel: Phase-0 fast path + phase-packed contiguous coefficients + 2-frame x (Stereo/Mono) coefficient sharing
+// Conventional mode kernel: Phase-0 fast path + phase-packed contiguous coefficients + 2-frame x (Stereo/Mono) coefficient sharing
 template <typename CoeffT, bool IsStereo, int ScaleDiff>
 kernel void fir_packed_2x_kernel(
     device const int16_t* inputL [[buffer(0)]],
@@ -286,32 +280,20 @@ kernel void fir_packed_2x_kernel(
     }
 }
 
-template [[host_name("fir_ultra_packed_stereo_2x2")]]
+template [[host_name("fir_conventional_packed_stereo_2x2")]]
 kernel void fir_packed_2x_kernel<FilterCoeff, true, 0>(
     device const int16_t*, device const int16_t*, device const FilterCoeff*, device const FilterCoeff*,
     device int32_t*, device int32_t*, constant uint&, constant uint&, constant uint&, constant uint&,
     constant uint&, constant uint&, constant uint&, constant uint&, uint2);
 
-template [[host_name("fir_ultra_packed_mono_2x1")]]
+template [[host_name("fir_conventional_packed_mono_2x1")]]
 kernel void fir_packed_2x_kernel<FilterCoeff, false, 0>(
     device const int16_t*, device const int16_t*, device const FilterCoeff*, device const FilterCoeff*,
     device int32_t*, device int32_t*, constant uint&, constant uint&, constant uint&, constant uint&,
     constant uint&, constant uint&, constant uint&, constant uint&, uint2);
 
-template [[host_name("fir_balanced_packed_stereo_2x2")]]
-kernel void fir_packed_2x_kernel<BalancedCoeff, true, 17>(
-    device const int16_t*, device const int16_t*, device const BalancedCoeff*, device const BalancedCoeff*,
-    device int32_t*, device int32_t*, constant uint&, constant uint&, constant uint&, constant uint&,
-    constant uint&, constant uint&, constant uint&, constant uint&, uint2);
-
-template [[host_name("fir_balanced_packed_mono_2x1")]]
-kernel void fir_packed_2x_kernel<BalancedCoeff, false, 17>(
-    device const int16_t*, device const int16_t*, device const BalancedCoeff*, device const BalancedCoeff*,
-    device int32_t*, device int32_t*, constant uint&, constant uint&, constant uint&, constant uint&,
-    constant uint&, constant uint&, constant uint&, constant uint&, uint2);
-
 // ============================================================================
-// Ultimate mode: 4-prime NTT + Garner CRT (exact fixed-point convolution: 90-bit coeffs, 32-bit input)
+// Default mode: 4-prime NTT + Garner CRT (exact fixed-point convolution: 90-bit coeffs, 32-bit input)
 // ============================================================================
 
 constant uint NTT_PRIMES[4]    = { 2130706433u, 2113929217u, 2088763393u, 2013265921u };

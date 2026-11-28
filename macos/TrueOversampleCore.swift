@@ -78,10 +78,10 @@ class TrueOversampleCore: ObservableObject {
     @Published var selectedWindowOption: FilterWindowOption = .hann
     @Published var selectedSegmentSizeIndex: Int = 6 // Default: 1024 (1,024)
     @Published var selectedOutputFormat: OutputFormatOption = .int32
-    @Published var selectedPrecisionMode: PrecisionMode = .ultimate {
+    @Published var selectedPrecisionMode: PrecisionMode = .defaultGPU {
         didSet {
-            if requiresNTTMode && selectedPrecisionMode != .ultimate {
-                selectedPrecisionMode = .ultimate
+            if requiresNTTMode && !selectedPrecisionMode.usesNTT {
+                selectedPrecisionMode = .defaultGPU
             }
         }
     }
@@ -95,16 +95,26 @@ class TrueOversampleCore: ObservableObject {
     @Published var progress: Double = 0.0
     @Published var speedMessage: String = ""
     @Published var statusMessage: String = localized("Drop WAV files here or click Select")
+    private var statusMessageProvider: () -> String = { localized("Drop WAV files here or click Select") }
     @Published var isProcessing: Bool = false
     @Published var isCancelling: Bool = false
     private var cancellationToken: CancellationToken? = nil
+
+    private func setStatusMessage(_ provider: @escaping () -> String) {
+        statusMessageProvider = provider
+        statusMessage = provider()
+    }
+
+    func refreshLocalizedMessages() {
+        statusMessage = statusMessageProvider()
+    }
 
     func cancelOversampling() {
         guard isProcessing, !isCancelling else { return }
         isCancelling = true
         cancellationToken?.cancel()
         speedMessage = ""
-        statusMessage = localized("Stopping processing...")
+        setStatusMessage { localized("Stopping processing...") }
     }
 
     var requiresNTTMode: Bool {
@@ -139,8 +149,8 @@ class TrueOversampleCore: ObservableObject {
     }
 
     private func enforceConstraintsIfNeeded() {
-        if requiresNTTMode {
-            selectedPrecisionMode = .ultimate
+        if requiresNTTMode && !selectedPrecisionMode.usesNTT {
+            selectedPrecisionMode = .defaultGPU
         }
         if isGaplessDisabled {
             useAdjacentTrackPadding = false
@@ -148,10 +158,12 @@ class TrueOversampleCore: ObservableObject {
     }
 
     let tapOptions: [Int] = [
-        4097,       // 2^12 + 1
-        8193,       // 2^13 + 1
+        16385,      // 2^14 + 1
+        32769,      // 2^15 + 1
         65537,      // 2^16 + 1
+        131073,     // 2^17 + 1
         262145,     // 2^18 + 1
+        524289,     // 2^19 + 1
         1048577,    // 2^20 + 1
         2097153     // 2^21 + 1
     ]
@@ -234,15 +246,20 @@ class TrueOversampleCore: ObservableObject {
         enforceConstraintsIfNeeded()
 
         if addedCount > 0 {
-            var message = localized("Added %ld file(s) (Total: %ld)", addedCount, fileItems.count)
-            if skippedCount > 0 {
-                message += localized(" · Skipped %ld non-WAV file(s)", skippedCount)
+            let totalCount = fileItems.count
+            let finalAdded = addedCount
+            let finalSkipped = skippedCount
+            setStatusMessage {
+                var message = localized("Added %ld file(s) (Total: %ld)", finalAdded, totalCount)
+                if finalSkipped > 0 {
+                    message += localized(" · Skipped %ld non-WAV file(s)", finalSkipped)
+                }
+                return message
             }
-            self.statusMessage = message
         } else if duplicateCount > 0 {
-            self.statusMessage = localized("The selected file(s) are already in the list")
+            setStatusMessage { localized("The selected file(s) are already in the list") }
         } else if skippedCount > 0 {
-            self.statusMessage = localized("Error: Only WAV files can be added")
+            setStatusMessage { localized("Error: Only WAV files can be added") }
         }
     }
 
@@ -251,9 +268,10 @@ class TrueOversampleCore: ObservableObject {
         fileItems.removeAll { $0.id == id }
         enforceConstraintsIfNeeded()
         if fileItems.isEmpty {
-            statusMessage = localized("Drop WAV files here or click Select")
+            setStatusMessage { localized("Drop WAV files here or click Select") }
         } else {
-            statusMessage = localized("Target files: %ld", fileItems.count)
+            let count = fileItems.count
+            setStatusMessage { localized("Target files: %ld", count) }
         }
     }
 
@@ -276,7 +294,7 @@ class TrueOversampleCore: ObservableObject {
         fileItems.removeAll()
         progress = 0.0
         speedMessage = ""
-        statusMessage = localized("Drop WAV files here or click Select")
+        setStatusMessage { localized("Drop WAV files here or click Select") }
     }
 
     @discardableResult
@@ -326,7 +344,7 @@ class TrueOversampleCore: ObservableObject {
         fileIndex: Int,
         allInputUrls: [URL],
         useAdjacentTrackPadding: Bool,
-        engine: FIRFilterEngine,
+        engine: FIRFilterEngine?,
         tapCount: Int,
         windowOption: FilterWindowOption,
         segmentSize: Int,
@@ -334,21 +352,22 @@ class TrueOversampleCore: ObservableObject {
         precisionMode: PrecisionMode,
         packedCoeffs: PackedCoeffs?,
         cachedNTTFilterData: inout NTTFilterData?,
+        cachedCPUNTTFilterData: inout CPUNTTFilterData?,
         cancellationToken: CancellationToken
     ) throws {
         if cancellationToken.isCancelled { throw ProcessingCancelledError() }
         let totalFiles = allInputUrls.count
         let fileLabel = "[\(fileIndex + 1)/\(totalFiles)] \(inputUrl.lastPathComponent)"
 
-        // 1. Read WAV file directly into GPU-shared MTLBuffers
+        // 1. Read WAV file directly into GPU-shared MTLBuffers (or CPU Int32 arrays for CPU NTT mode)
         DispatchQueue.main.async {
             guard !cancellationToken.isCancelled else { return }
             self.updateFileStatus(id: itemId, status: .processing(0.0))
-            self.statusMessage = localized("Loading %@...", fileLabel)
+            self.setStatusMessage { localized("Loading %@...", fileLabel) }
             self.speedMessage = ""
         }
 
-        let useNTTInput32 = (precisionMode == .ultimate)
+        let useNTTInput32 = precisionMode.usesNTT
         if !useNTTInput32 && packedCoeffs == nil {
             throw NSError(domain: "TrueOversample", code: 3, userInfo: [NSLocalizedDescriptionKey: localized("Failed to prepare filter coefficients")])
         }
@@ -370,10 +389,12 @@ class TrueOversampleCore: ObservableObject {
 
         let duration = Double(loaded.frameCount) / loaded.sampleRate
 
-        // 2. Prepare Ultimate mode NTT filter (reuse if nttLen matches; release old buffers first when replacing)
+        // 2. Prepare NTT filter (reuse if nttLen matches; release old buffers first when replacing)
         var nttFilterData: NTTFilterData? = nil
-        if precisionMode == .ultimate {
-            guard let neededLen = engine.recommendedNTTLength(tapNum: tapCount, origFrames: loaded.frameCount) else {
+        var cpuNTTFilterData: CPUNTTFilterData? = nil
+        if precisionMode == .defaultGPU {
+            guard let engine = engine,
+                  let neededLen = engine.recommendedNTTLength(tapNum: tapCount, origFrames: loaded.frameCount) else {
                 throw NSError(domain: "TrueOversample", code: 3, userInfo: [NSLocalizedDescriptionKey: localized("Failed to calculate NTT filter length")])
             }
             if let cached = cachedNTTFilterData, cached.nttLen == neededLen && cached.windowOption == windowOption {
@@ -382,7 +403,7 @@ class TrueOversampleCore: ObservableObject {
                 cachedNTTFilterData = nil
                 DispatchQueue.main.async {
                     guard !cancellationToken.isCancelled else { return }
-                    self.statusMessage = localized("Preparing NTT filter for %@... (%@ / Taps: %ld)", fileLabel, windowOption.shortName, tapCount)
+                    self.setStatusMessage { localized("Preparing NTT filter for %@... (%@ / Taps: %ld)", fileLabel, windowOption.shortName, tapCount) }
                 }
                 guard let prepared = engine.prepareNTTFilter(tapNum: tapCount, origFrames: loaded.frameCount, windowOption: windowOption, cancellationToken: cancellationToken) else {
                     if cancellationToken.isCancelled { throw ProcessingCancelledError() }
@@ -391,6 +412,26 @@ class TrueOversampleCore: ObservableObject {
                 if cancellationToken.isCancelled { throw ProcessingCancelledError() }
                 cachedNTTFilterData = prepared
                 nttFilterData = prepared
+            }
+        } else if precisionMode == .compatible {
+            guard let neededLen = CPUNTTFilterEngine.recommendedNTTLength(tapNum: tapCount, origFrames: loaded.frameCount) else {
+                throw NSError(domain: "TrueOversample", code: 3, userInfo: [NSLocalizedDescriptionKey: localized("Failed to calculate NTT filter length")])
+            }
+            if let cached = cachedCPUNTTFilterData, cached.nttLen == neededLen && cached.windowOption == windowOption {
+                cpuNTTFilterData = cached
+            } else {
+                cachedCPUNTTFilterData = nil
+                DispatchQueue.main.async {
+                    guard !cancellationToken.isCancelled else { return }
+                    self.setStatusMessage { localized("Preparing NTT filter for %@... (%@ / Taps: %ld)", fileLabel, windowOption.shortName, tapCount) }
+                }
+                guard let prepared = CPUNTTFilterEngine.prepareNTTFilter(tapNum: tapCount, origFrames: loaded.frameCount, windowOption: windowOption, cancellationToken: cancellationToken) else {
+                    if cancellationToken.isCancelled { throw ProcessingCancelledError() }
+                    throw NSError(domain: "TrueOversample", code: 3, userInfo: [NSLocalizedDescriptionKey: localized("Failed to prepare NTT filter")])
+                }
+                if cancellationToken.isCancelled { throw ProcessingCancelledError() }
+                cachedCPUNTTFilterData = prepared
+                cpuNTTFilterData = prepared
             }
         }
 
@@ -418,7 +459,7 @@ class TrueOversampleCore: ObservableObject {
         let targetRateLabel = AudioFileItem.formatSampleRate(Int(writer.targetSampleRate))
         DispatchQueue.main.async {
             guard !cancellationToken.isCancelled else { return }
-            self.statusMessage = localized("Filtering & saving %@ (%@ / %ld ch)...", fileLabel, targetRateLabel, loaded.channels)
+            self.setStatusMessage { localized("Filtering & saving %@ (%@ / %ld ch)...", fileLabel, targetRateLabel, loaded.channels) }
         }
 
         let onProgressHandler: (Double) -> Void = { chunkProgress in
@@ -481,7 +522,19 @@ class TrueOversampleCore: ObservableObject {
             )
         }
 
-        if let nttData = nttFilterData {
+        if let cpuNTTData = cpuNTTFilterData {
+            try CPUNTTFilterEngine.processFilterNTT(
+                inputChannels: loaded.cpuInputChannels,
+                totalInputFrames: loaded.totalInputFrames,
+                validStartFrame: loaded.leftPadCount,
+                frameCount: loaded.frameCount,
+                nttData: cpuNTTData,
+                isFloatOutput: isFloat,
+                cancellationToken: cancellationToken,
+                onProgress: onProgressHandler,
+                onChunk: onChunk
+            )
+        } else if let nttData = nttFilterData, let engine = engine {
             try engine.processFilterNTT(
                 inputBuffers: loaded.inputBuffers,
                 totalInputFrames: loaded.totalInputFrames,
@@ -493,7 +546,7 @@ class TrueOversampleCore: ObservableObject {
                 onProgress: onProgressHandler,
                 onChunk: onChunk
             )
-        } else if let packedCoeffs = packedCoeffs {
+        } else if let packedCoeffs = packedCoeffs, let engine = engine {
             try engine.processFilterPacked(
                 inputBuffers: loaded.inputBuffers,
                 paddedInputSize: UInt32(loaded.totalInputFrames + tailZeroPad),
@@ -516,19 +569,19 @@ class TrueOversampleCore: ObservableObject {
     func startOversampling() {
         guard !isProcessing else { return }
         guard !fileItems.isEmpty else {
-            self.statusMessage = localized("Error: No files selected")
+            self.setStatusMessage { localized("Error: No files selected") }
             return
         }
 
         if outputDirectoryUrl == nil {
             if !selectOutputDirectory() {
-                self.statusMessage = localized("Output folder selection was cancelled")
+                self.setStatusMessage { localized("Output folder selection was cancelled") }
                 return
             }
         }
 
         guard let outputDir = outputDirectoryUrl else {
-            self.statusMessage = localized("No output folder selected")
+            self.setStatusMessage { localized("No output folder selected") }
             return
         }
 
@@ -551,7 +604,7 @@ class TrueOversampleCore: ObservableObject {
         let windowOption = self.selectedWindowOption
         let segmentSize = segmentSizeOptions[selectedSegmentSizeIndex]
         let isFloat = self.selectedOutputFormat == .float32
-        let precisionMode: PrecisionMode = requiresNTTMode ? .ultimate : self.selectedPrecisionMode
+        let precisionMode: PrecisionMode = (requiresNTTMode && !self.selectedPrecisionMode.usesNTT) ? .defaultGPU : self.selectedPrecisionMode
         let useAdjacentTrackPadding = isGaplessDisabled ? false : self.useAdjacentTrackPadding
 
         ProcessingCoordinator.shared.beginWork(token: token) { [weak self] in
@@ -567,41 +620,41 @@ class TrueOversampleCore: ObservableObject {
                 if token.isCancelled { throw ProcessingCancelledError() }
                 try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
 
-                DispatchQueue.main.async {
-                    guard !token.isCancelled else { return }
-                    self.statusMessage = localized("Initializing GPU filter engine...")
+                let engine: FIRFilterEngine?
+                if precisionMode == .compatible {
+                    engine = nil
+                } else {
+                    DispatchQueue.main.async {
+                        guard !token.isCancelled else { return }
+                        self.setStatusMessage { localized("Initializing GPU filter engine...") }
+                    }
+                    engine = try FIRFilterEngine()
                 }
-                let engine = try FIRFilterEngine()
                 if token.isCancelled { throw ProcessingCancelledError() }
 
                 var packedCoeffs: PackedCoeffs? = nil
                 var cachedNTTFilterData: NTTFilterData? = nil
+                var cachedCPUNTTFilterData: CPUNTTFilterData? = nil
 
-                if precisionMode != .ultimate {
+                if !precisionMode.usesNTT {
+                    guard let engine = engine else {
+                        throw NSError(domain: "TrueOversample", code: 3, userInfo: [NSLocalizedDescriptionKey: localized("Failed to prepare filter coefficients")])
+                    }
                     DispatchQueue.main.async {
                         guard !token.isCancelled else { return }
-                        self.statusMessage = localized("Generating FIR filter coefficients... (%@ / Taps: %ld)", windowOption.shortName, tapCount)
+                        self.setStatusMessage { localized("Generating FIR filter coefficients... (%@ / Taps: %ld)", windowOption.shortName, tapCount) }
                     }
                     switch precisionMode {
-                    case .ultra:
+                    case .conventional:
                         var coeffs = Array(repeating: FilterCoeff(hi: 0, lo: 0.0, padding: 0), count: tapCount)
                         guard createFilterCoeff(Int32(tapCount), windowOption.rawValue, &coeffs, token.rawPointer), !token.isCancelled else {
                             throw ProcessingCancelledError()
                         }
-                        guard let prepared = engine.preparePackedCoeffs(coeffs: coeffs, zero: FilterCoeff(hi: 0, lo: 0, padding: 0), mode: .ultra) else {
+                        guard let prepared = engine.preparePackedCoeffs(coeffs: coeffs, zero: FilterCoeff(hi: 0, lo: 0, padding: 0), mode: .conventional) else {
                             throw NSError(domain: "TrueOversample", code: 3, userInfo: [NSLocalizedDescriptionKey: localized("Failed to transfer FIR filter coefficients to GPU")])
                         }
                         packedCoeffs = prepared
-                    case .balanced:
-                        var coeffsBalanced = Array(repeating: BalancedCoeff(hi: 0, lo: 0.0), count: tapCount)
-                        guard createFilterCoeff(Int32(tapCount), windowOption.rawValue, &coeffsBalanced, token.rawPointer), !token.isCancelled else {
-                            throw ProcessingCancelledError()
-                        }
-                        guard let prepared = engine.preparePackedCoeffs(coeffs: coeffsBalanced, zero: BalancedCoeff(hi: 0, lo: 0), mode: .balanced) else {
-                            throw NSError(domain: "TrueOversample", code: 3, userInfo: [NSLocalizedDescriptionKey: localized("Failed to transfer FIR filter coefficients to GPU")])
-                        }
-                        packedCoeffs = prepared
-                    case .ultimate:
+                    case .defaultGPU, .compatible:
                         break
                     }
                     if token.isCancelled { throw ProcessingCancelledError() }
@@ -636,6 +689,7 @@ class TrueOversampleCore: ObservableObject {
                                 precisionMode: precisionMode,
                                 packedCoeffs: packedCoeffs,
                                 cachedNTTFilterData: &cachedNTTFilterData,
+                                cachedCPUNTTFilterData: &cachedCPUNTTFilterData,
                                 cancellationToken: token
                             )
                             successCount += 1
@@ -673,21 +727,21 @@ class TrueOversampleCore: ObservableObject {
                 DispatchQueue.main.async {
                     if wasCancelled || token.isCancelled {
                         if successCount == 0 && failCount == 0 {
-                            self.statusMessage = localized("Processing cancelled")
+                            self.setStatusMessage { localized("Processing cancelled") }
                         } else if failCount == 0 {
-                            self.statusMessage = localized("Processing cancelled (Completed: %ld)", successCount)
+                            self.setStatusMessage { localized("Processing cancelled (Completed: %ld)", successCount) }
                         } else {
-                            self.statusMessage = localized("Processing cancelled (Completed: %ld / Errors: %ld)", successCount, failCount)
+                            self.setStatusMessage { localized("Processing cancelled (Completed: %ld / Errors: %ld)", successCount, failCount) }
                         }
                     } else if failCount == 0 {
                         if totalFiles == 1 {
-                            self.statusMessage = localized("Done! Saved to: %@/%@", outputDir.lastPathComponent, lastSavedName)
+                            self.setStatusMessage { localized("Done! Saved to: %@/%@", outputDir.lastPathComponent, lastSavedName) }
                         } else {
-                            self.statusMessage = localized("Done! Saved %ld file(s) to %@", successCount, outputDir.lastPathComponent)
+                            self.setStatusMessage { localized("Done! Saved %ld file(s) to %@", successCount, outputDir.lastPathComponent) }
                         }
                         self.progress = 1.0
                     } else {
-                        self.statusMessage = localized("Done (Succeeded: %ld / Errors: %ld)", successCount, failCount)
+                        self.setStatusMessage { localized("Done (Succeeded: %ld / Errors: %ld)", successCount, failCount) }
                         self.progress = successCount > 0 ? 1.0 : 0.0
                     }
                     self.speedMessage = ""
@@ -697,7 +751,7 @@ class TrueOversampleCore: ObservableObject {
                 }
             } catch is ProcessingCancelledError {
                 DispatchQueue.main.async {
-                    self.statusMessage = localized("Processing cancelled")
+                    self.setStatusMessage { localized("Processing cancelled") }
                     self.speedMessage = ""
                     self.isCancelling = false
                     self.isProcessing = false
@@ -706,9 +760,10 @@ class TrueOversampleCore: ObservableObject {
             } catch {
                 DispatchQueue.main.async {
                     if token.isCancelled {
-                        self.statusMessage = localized("Processing cancelled")
+                        self.setStatusMessage { localized("Processing cancelled") }
                     } else {
-                        self.statusMessage = localized("An error occurred: %@", error.localizedDescription)
+                        let errorDesc = error.localizedDescription
+                        self.setStatusMessage { localized("An error occurred: %@", errorDesc) }
                         self.progress = 0.0
                     }
                     self.speedMessage = ""

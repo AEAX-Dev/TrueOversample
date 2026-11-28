@@ -10,15 +10,20 @@ import Foundation
 import Metal
 
 enum PrecisionMode {
-    case ultimate
-    case ultra
-    case balanced
+    case defaultGPU
+    case compatible
+    case conventional
+
+    var usesNTT: Bool {
+        self == .defaultGPU || self == .compatible
+    }
 }
 
 enum FilterWindowOption: Int32, CaseIterable, Equatable {
     case hann = 0
     case kaiser15 = 1
-    case kaiser22 = 2
+    case kaiser18 = 2
+    case kaiser22 = 3
 
     var shortName: String {
         switch self {
@@ -26,6 +31,8 @@ enum FilterWindowOption: Int32, CaseIterable, Equatable {
             return localized("Hann")
         case .kaiser15:
             return localized("Kaiser β=15.0")
+        case .kaiser18:
+            return localized("Kaiser β=18.0")
         case .kaiser22:
             return localized("Kaiser β=22.0")
         }
@@ -52,10 +59,8 @@ struct NTTFilterData {
 
 class FIRFilterEngine {
     private let device: MTLDevice
-    private let pipelineStateUltraPackedStereo: MTLComputePipelineState
-    private let pipelineStateUltraPackedMono: MTLComputePipelineState
-    private let pipelineStateBalancedPackedStereo: MTLComputePipelineState
-    private let pipelineStateBalancedPackedMono: MTLComputePipelineState
+    private let pipelineStateConventionalPackedStereo: MTLComputePipelineState
+    private let pipelineStateConventionalPackedMono: MTLComputePipelineState
     private let pipelineNttLoadInput: MTLComputePipelineState
     private let pipelineNttDifRadix8: MTLComputePipelineState
     private let pipelineNttDifRadix4: MTLComputePipelineState
@@ -105,10 +110,8 @@ class FIRFilterEngine {
             }
             return try device.makeComputePipelineState(function: fn)
         }
-        self.pipelineStateUltraPackedStereo = try makePipeline("fir_ultra_packed_stereo_2x2")
-        self.pipelineStateUltraPackedMono = try makePipeline("fir_ultra_packed_mono_2x1")
-        self.pipelineStateBalancedPackedStereo = try makePipeline("fir_balanced_packed_stereo_2x2")
-        self.pipelineStateBalancedPackedMono = try makePipeline("fir_balanced_packed_mono_2x1")
+        self.pipelineStateConventionalPackedStereo = try makePipeline("fir_conventional_packed_stereo_2x2")
+        self.pipelineStateConventionalPackedMono = try makePipeline("fir_conventional_packed_mono_2x1")
         self.pipelineNttLoadInput = try makePipeline("ntt_load_input_kernel")
         self.pipelineNttDifRadix8 = try makePipeline("ntt_dif_radix8_kernel")
         self.pipelineNttDifRadix4 = try makePipeline("ntt_dif_radix4_kernel")
@@ -145,7 +148,7 @@ class FIRFilterEngine {
         return PackedCoeffs(packedBuf: packedBuf, centerBuf: centerBuf, strideJ: UInt32(strideJ), dDiv8: UInt32(d / 8), mode: mode)
     }
 
-    /// Repacks Ultra / Balanced filter coefficients into contiguous per-phase (1..7) arrays in GPU buffers
+    /// Repacks Conventional mode filter coefficients into contiguous per-phase (1..7) arrays in GPU buffers
     func preparePackedCoeffs<T>(coeffs: [T], zero: T, mode: PrecisionMode) -> PackedCoeffs? {
         return coeffs.withUnsafeBufferPointer { src in
             packPhaseBuffer(tapNum: coeffs.count, zero: zero, mode: mode) { src[$0] }
@@ -157,7 +160,7 @@ class FIRFilterEngine {
         return device.makeBuffer(length: byteLength, options: .storageModeShared)
     }
 
-    /// Chunked streaming FIR processing using phase-packed contiguous coefficients and 2-frame L/R coefficient sharing (shared across Ultra/Balanced and Stereo/Mono)
+    /// Chunked streaming FIR processing using phase-packed contiguous coefficients and 2-frame L/R coefficient sharing (Stereo/Mono)
     /// Reuses chunk-sized shared MTLBuffers and delivers each chunk via onChunk, keeping output memory usage constant regardless of file length
     func processFilterPacked(
         inputBuffers: [MTLBuffer],
@@ -178,13 +181,10 @@ class FIRFilterEngine {
         let stereoPipeline: MTLComputePipelineState
         let monoPipeline: MTLComputePipelineState
         switch packed.mode {
-        case .ultra:
-            stereoPipeline = pipelineStateUltraPackedStereo
-            monoPipeline = pipelineStateUltraPackedMono
-        case .balanced:
-            stereoPipeline = pipelineStateBalancedPackedStereo
-            monoPipeline = pipelineStateBalancedPackedMono
-        case .ultimate:
+        case .conventional:
+            stereoPipeline = pipelineStateConventionalPackedStereo
+            monoPipeline = pipelineStateConventionalPackedMono
+        case .defaultGPU, .compatible:
             throw NSError(domain: "FIRFilterEngine", code: 3, userInfo: [NSLocalizedDescriptionKey: localized("Invalid filter mode")])
         }
 
@@ -455,7 +455,7 @@ class FIRFilterEngine {
         return UInt32(nttLen)
     }
 
-    /// Generates filter coefficients and transforms them to the frequency domain for Ultimate mode (NTT + 4-prime CRT)
+    /// Generates filter coefficients and transforms them to the frequency domain for Default (GPU NTT) mode (4-prime NTT + CRT)
     func prepareNTTFilter(
         tapNum: Int,
         origFrames: Int,
@@ -520,7 +520,7 @@ class FIRFilterEngine {
         )
     }
 
-    /// Chunked streaming 8x oversampling in Ultimate mode (NTT + 4-prime CRT, exact fixed-point with 90-bit coeffs and 32-bit input)
+    /// Chunked streaming 8x oversampling in Default (GPU NTT) mode (4-prime NTT + CRT, exact fixed-point with 90-bit coeffs and 32-bit input)
     /// Allocates work buffers (inNTTBuf / workBuf) for only a single channel and reuses them across all channels,
     /// while allocating output buffers for only one batch at a time and streaming via onChunk
     func processFilterNTT(
@@ -665,5 +665,183 @@ class FIRFilterEngine {
             try onChunk(outPointers, batchValidInputFrames * 8)
             blockStart += batchBlocks
         }
+    }
+}
+
+struct CPUNTTFilterData {
+    let filterNTT: [UInt32]
+    let twFwd: [UInt32]
+    let twInv: [UInt32]
+    let nttLen: UInt32
+    let strideJ: UInt32
+    let dDiv8: UInt32
+    let windowOption: FilterWindowOption
+}
+
+/// Metal-independent CPU (ARM Neon) 4-prime NTT + Garner CRT filter engine
+final class CPUNTTFilterEngine {
+    static func recommendedNTTLength(tapNum: Int, origFrames: Int) -> UInt32? {
+        guard tapNum >= 17, (tapNum - 1) % 16 == 0 else { return nil }
+        let strideJ = (tapNum - 2) / 8 + 1
+        let minL = max(2048, strideJ * 2)
+        let preferredMaxL = min(1 << 20, max(8192, strideJ * 4))
+        var nttLen = minL
+        while nttLen < preferredMaxL && (nttLen - strideJ) < origFrames {
+            nttLen <<= 1
+        }
+        return UInt32(nttLen)
+    }
+
+    static func prepareNTTFilter(
+        tapNum: Int,
+        origFrames: Int,
+        windowOption: FilterWindowOption,
+        cancellationToken: CancellationToken? = nil
+    ) -> CPUNTTFilterData? {
+        if cancellationToken?.isCancelled == true { return nil }
+        guard let nttLenU32 = recommendedNTTLength(tapNum: tapNum, origFrames: origFrames) else { return nil }
+        let d = (tapNum - 1) / 2
+        let dDiv8 = d / 8
+        let strideJ = (tapNum - 2) / 8 + 1
+        let nttLen = Int(nttLenU32)
+
+        var twFwd = [UInt32](repeating: 0, count: 4 * nttLen)
+        var twInv = [UInt32](repeating: 0, count: 4 * nttLen)
+        let twOk = twFwd.withUnsafeMutableBufferPointer { fwdPtr in
+            twInv.withUnsafeMutableBufferPointer { invPtr in
+                fillNTTTwiddles(nttLenU32, fwdPtr.baseAddress, invPtr.baseAddress, cancellationToken?.rawPointer)
+            }
+        }
+        guard twOk, cancellationToken?.isCancelled != true else { return nil }
+
+        var filterNTT = [UInt32](repeating: 0, count: 28 * nttLen)
+        let coeffOk = filterNTT.withUnsafeMutableBufferPointer { fPtr in
+            createFilterCoeffNTT(Int32(tapNum), windowOption.rawValue, nttLenU32, fPtr.baseAddress, cancellationToken?.rawPointer)
+        }
+        guard coeffOk, cancellationToken?.isCancelled != true else { return nil }
+
+        let fwdOk = filterNTT.withUnsafeMutableBufferPointer { fPtr in
+            twFwd.withUnsafeBufferPointer { twPtr in
+                forwardNTTFilterCPU(fPtr.baseAddress, twPtr.baseAddress, nttLenU32, cancellationToken?.rawPointer)
+            }
+        }
+        guard fwdOk, cancellationToken?.isCancelled != true else { return nil }
+
+        return CPUNTTFilterData(
+            filterNTT: filterNTT,
+            twFwd: twFwd,
+            twInv: twInv,
+            nttLen: nttLenU32,
+            strideJ: UInt32(strideJ),
+            dDiv8: UInt32(dDiv8),
+            windowOption: windowOption
+        )
+    }
+
+    static func processFilterNTT(
+        inputChannels: [[Int32]],
+        totalInputFrames: Int,
+        validStartFrame: Int,
+        frameCount: Int,
+        nttData: CPUNTTFilterData,
+        isFloatOutput: Bool,
+        cancellationToken: CancellationToken? = nil,
+        onProgress: @escaping (Double) -> Void,
+        onChunk: ([UnsafePointer<Int32>], Int) throws -> Void
+    ) throws {
+        if cancellationToken?.isCancelled == true { throw ProcessingCancelledError() }
+        let channels = inputChannels.count
+        guard channels > 0, frameCount > 0 else { return }
+
+        let L = Int(nttData.nttLen)
+        let M = Int(nttData.strideJ)
+        let B = L - M
+        let totalBlocks = (frameCount + B - 1) / B
+
+        var inNTT = [UInt32](repeating: 0, count: 4 * L)
+        var work = [UInt32](repeating: 0, count: 28 * L)
+
+        let maxBlockValidFrames = min(frameCount, B)
+        var outChunkChannels = (0..<channels).map { _ in
+            [Int32](repeating: 0, count: maxBlockValidFrames * 8)
+        }
+
+        let totalChannelFrames = Double(frameCount * channels)
+        var completedChannelFrames = 0
+
+        for blk in 0..<totalBlocks {
+            if cancellationToken?.isCancelled == true { throw ProcessingCancelledError() }
+            let blockOffset = blk * B
+            let blockValidFrames = min(B, frameCount - blockOffset)
+            let startFrameU = UInt32(validStartFrame + blockOffset)
+
+            for c in 0..<channels {
+                if cancellationToken?.isCancelled == true { throw ProcessingCancelledError() }
+                let ok: Bool = inputChannels[c].withUnsafeBufferPointer { inPtr in
+                    nttData.filterNTT.withUnsafeBufferPointer { fPtr in
+                        nttData.twFwd.withUnsafeBufferPointer { twFwdPtr in
+                            nttData.twInv.withUnsafeBufferPointer { twInvPtr in
+                                inNTT.withUnsafeMutableBufferPointer { inNttPtr in
+                                    work.withUnsafeMutableBufferPointer { workPtr in
+                                        outChunkChannels[c].withUnsafeMutableBufferPointer { outPtr in
+                                            processNTTBlockCPU(
+                                                inPtr.baseAddress,
+                                                UInt32(totalInputFrames),
+                                                startFrameU,
+                                                UInt32(blockValidFrames),
+                                                nttData.nttLen,
+                                                nttData.strideJ,
+                                                nttData.dDiv8,
+                                                fPtr.baseAddress,
+                                                twFwdPtr.baseAddress,
+                                                twInvPtr.baseAddress,
+                                                inNttPtr.baseAddress,
+                                                workPtr.baseAddress,
+                                                outPtr.baseAddress,
+                                                isFloatOutput,
+                                                cancellationToken?.rawPointer
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if cancellationToken?.isCancelled == true { throw ProcessingCancelledError() }
+                if !ok {
+                    throw NSError(domain: "FIRFilterEngine", code: 3, userInfo: [NSLocalizedDescriptionKey: localized("CPU NTT filter processing failed (channel %ld)", c + 1)])
+                }
+
+                completedChannelFrames += blockValidFrames
+                onProgress(Double(completedChannelFrames) / totalChannelFrames)
+            }
+
+            try withChannelPointers(outChunkChannels) { ptrs in
+                try onChunk(ptrs, blockValidFrames * 8)
+            }
+        }
+    }
+
+    private static func withChannelPointers(
+        _ buffers: [[Int32]],
+        _ body: ([UnsafePointer<Int32>]) throws -> Void
+    ) throws {
+        var ptrs: [UnsafePointer<Int32>] = []
+        ptrs.reserveCapacity(buffers.count)
+        func recurse(_ index: Int) throws {
+            if index == buffers.count {
+                try body(ptrs)
+                return
+            }
+            try buffers[index].withUnsafeBufferPointer { buf in
+                guard let base = buf.baseAddress else {
+                    throw NSError(domain: "FIRFilterEngine", code: 3, userInfo: [NSLocalizedDescriptionKey: localized("Failed to allocate audio buffer")])
+                }
+                ptrs.append(base)
+                try recurse(index + 1)
+            }
+        }
+        try recurse(0)
     }
 }

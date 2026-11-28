@@ -10,13 +10,97 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+enum AppLanguage: String, CaseIterable, Identifiable {
+    case english = "en"
+    case japanese = "ja"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .english: return "English"
+        case .japanese: return "日本語"
+        }
+    }
+
+    var locale: Locale {
+        Locale(identifier: rawValue)
+    }
+}
+
+final class LanguageManager: ObservableObject {
+    static let shared = LanguageManager()
+
+    private static let languageKey = "AppLanguage"
+
+    private let lock = NSLock()
+    private var currentBundle: Bundle
+    private var currentLocale: Locale
+
+    @Published var currentLanguage: AppLanguage {
+        willSet {
+            guard newValue != currentLanguage else { return }
+            let bundle = Self.bundle(for: newValue)
+            let locale = newValue.locale
+            lock.lock()
+            currentBundle = bundle
+            currentLocale = locale
+            lock.unlock()
+            UserDefaults.standard.set(newValue.rawValue, forKey: Self.languageKey)
+            UserDefaults.standard.set([newValue.rawValue], forKey: "AppleLanguages")
+        }
+    }
+
+    private init() {
+        let initialLanguage = Self.resolveInitialLanguage()
+        self.currentBundle = Self.bundle(for: initialLanguage)
+        self.currentLocale = initialLanguage.locale
+        self.currentLanguage = initialLanguage
+    }
+
+    private static func resolveInitialLanguage() -> AppLanguage {
+        if let saved = UserDefaults.standard.string(forKey: languageKey),
+           let language = AppLanguage(rawValue: saved) {
+            return language
+        }
+        if let preferred = Locale.preferredLanguages.first,
+           preferred.lowercased().hasPrefix("ja") {
+            return .japanese
+        }
+        return .english
+    }
+
+    private static func bundle(for language: AppLanguage) -> Bundle {
+        if let path = Bundle.main.path(forResource: language.rawValue, ofType: "lproj"),
+           let bundle = Bundle(path: path) {
+            return bundle
+        }
+        return Bundle.main
+    }
+
+    func localizedString(forKey key: String) -> String {
+        lock.lock()
+        let bundle = currentBundle
+        lock.unlock()
+        return bundle.localizedString(forKey: key, value: key, table: nil)
+    }
+
+    func localizedString(forKey key: String, arguments: [CVarArg]) -> String {
+        lock.lock()
+        let bundle = currentBundle
+        let locale = currentLocale
+        lock.unlock()
+        let format = bundle.localizedString(forKey: key, value: key, table: nil)
+        return String(format: format, locale: locale, arguments: arguments)
+    }
+}
+
 func localized(_ key: String) -> String {
-    Bundle.main.localizedString(forKey: key, value: key, table: nil)
+    LanguageManager.shared.localizedString(forKey: key)
 }
 
 func localized(_ key: String, _ args: CVarArg...) -> String {
-    let format = Bundle.main.localizedString(forKey: key, value: key, table: nil)
-    return String(format: format, locale: Locale.current, arguments: args)
+    LanguageManager.shared.localizedString(forKey: key, arguments: args)
 }
 
 struct ProcessingCancelledError: Error {}
@@ -305,9 +389,217 @@ private struct WindowCloseInterceptor: NSViewRepresentable {
     }
 }
 
+private final class StyledPopUpButtonCell: NSPopUpButtonCell {
+    var compactMenuWidth: Bool = false
+
+    override func attachPopUp(withFrame cellFrame: NSRect, in controlView: NSView) {
+        if compactMenuWidth {
+            menu?.minimumWidth = 0
+            var adjusted = cellFrame
+            adjusted.size.width = 1
+            super.attachPopUp(withFrame: adjusted, in: controlView)
+        } else {
+            super.attachPopUp(withFrame: cellFrame, in: controlView)
+        }
+    }
+
+    override func drawTitle(_ title: NSAttributedString, withFrame frame: NSRect, in controlView: NSView) -> NSRect {
+        let mutable = NSMutableAttributedString(attributedString: title)
+        let paragraphStyle = NSMutableParagraphStyle()
+        paragraphStyle.alignment = alignment
+        paragraphStyle.lineBreakMode = lineBreakMode
+        mutable.addAttribute(.paragraphStyle, value: paragraphStyle, range: NSRange(location: 0, length: mutable.length))
+        return super.drawTitle(mutable, withFrame: frame, in: controlView)
+    }
+}
+
+private final class StyledNSPopUpButton: NSPopUpButton {
+    override class var cellClass: AnyClass? {
+        get { StyledPopUpButtonCell.self }
+        set {}
+    }
+}
+
+private struct StyledPopUpButton: NSViewRepresentable {
+    let items: [String]
+    @Binding var selection: Int
+    var buttonAlignment: NSTextAlignment = .left
+    var menuAlignment: NSTextAlignment = .left
+    var usesMonospacedDigits: Bool = false
+    var compactMenuWidth: Bool = false
+    var fixedWidth: CGFloat? = nil
+    @Environment(\.isEnabled) private var isEnabled
+
+    private static func resolvedFont(usesMonospacedDigits: Bool) -> NSFont {
+        usesMonospacedDigits
+            ? NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+            : NSFont.systemFont(ofSize: NSFont.systemFontSize)
+    }
+
+    static func fittingWidth(for items: [String], usesMonospacedDigits: Bool = false) -> CGFloat {
+        let button = StyledNSPopUpButton(frame: .zero, pullsDown: false)
+        button.controlSize = .regular
+        button.font = resolvedFont(usesMonospacedDigits: usesMonospacedDigits)
+        button.addItems(withTitles: items)
+        return ceil(button.fittingSize.width)
+    }
+
+    final class Coordinator: NSObject {
+        var selection: Binding<Int>
+        var currentItems: [String] = []
+        var currentMenuAlignment: NSTextAlignment = .left
+        var currentMonospaced: Bool = false
+
+        init(selection: Binding<Int>) {
+            self.selection = selection
+        }
+
+        @objc func selectionChanged(_ sender: NSPopUpButton) {
+            let index = sender.indexOfSelectedItem
+            if index >= 0, selection.wrappedValue != index {
+                selection.wrappedValue = index
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(selection: $selection)
+    }
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let button = StyledNSPopUpButton(frame: .zero, pullsDown: false)
+        (button.cell as? StyledPopUpButtonCell)?.compactMenuWidth = compactMenuWidth
+        button.alignment = buttonAlignment
+        button.controlSize = .regular
+        button.font = Self.resolvedFont(usesMonospacedDigits: usesMonospacedDigits)
+        button.setContentHuggingPriority(.defaultHigh, for: .vertical)
+        button.setContentCompressionResistancePriority(.required, for: .vertical)
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.selectionChanged(_:))
+        populateItems(on: button, coordinator: context.coordinator)
+        selectCurrentItem(on: button)
+        button.isEnabled = isEnabled
+        return button
+    }
+
+    func updateNSView(_ nsView: NSPopUpButton, context: Context) {
+        context.coordinator.selection = $selection
+        (nsView.cell as? StyledPopUpButtonCell)?.compactMenuWidth = compactMenuWidth
+        nsView.alignment = buttonAlignment
+        nsView.font = Self.resolvedFont(usesMonospacedDigits: usesMonospacedDigits)
+        if context.coordinator.currentItems != items
+            || context.coordinator.currentMenuAlignment != menuAlignment
+            || context.coordinator.currentMonospaced != usesMonospacedDigits {
+            populateItems(on: nsView, coordinator: context.coordinator)
+        }
+        selectCurrentItem(on: nsView)
+        nsView.isEnabled = isEnabled
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
+        let fitting = nsView.fittingSize
+        let targetWidth = fixedWidth ?? fitting.width
+        if let proposedWidth = proposal.width {
+            return CGSize(width: min(proposedWidth, targetWidth), height: fitting.height)
+        }
+        return CGSize(width: targetWidth, height: fitting.height)
+    }
+
+    private func populateItems(on button: NSPopUpButton, coordinator: Coordinator) {
+        button.removeAllItems()
+        if menuAlignment != .left || usesMonospacedDigits {
+            let paragraphStyle = NSMutableParagraphStyle()
+            paragraphStyle.alignment = menuAlignment
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: Self.resolvedFont(usesMonospacedDigits: usesMonospacedDigits),
+                .paragraphStyle: paragraphStyle
+            ]
+            for title in items {
+                let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                item.attributedTitle = NSAttributedString(string: title, attributes: attributes)
+                button.menu?.addItem(item)
+            }
+        } else {
+            button.addItems(withTitles: items)
+        }
+        button.invalidateIntrinsicContentSize()
+        coordinator.currentItems = items
+        coordinator.currentMenuAlignment = menuAlignment
+        coordinator.currentMonospaced = usesMonospacedDigits
+    }
+
+    private func selectCurrentItem(on button: NSPopUpButton) {
+        guard selection >= 0, selection < button.numberOfItems else { return }
+        if button.indexOfSelectedItem != selection {
+            button.selectItem(at: selection)
+        }
+    }
+}
+
 struct ContentView: View {
+    private static var cachedSharedPickerWidth: [AppLanguage: CGFloat] = [:]
+
     @StateObject private var core = TrueOversampleCore()
+    @ObservedObject private var languageManager = LanguageManager.shared
     @State private var isTargeted: Bool = false
+
+    private var tapOptionTitles: [String] {
+        core.tapOptions.map { String($0) }
+    }
+
+    private var windowOptionTitles: [String] {
+        [
+            localized("Hann (Default)"),
+            localized("Kaiser (β=15.0)"),
+            localized("Kaiser (β=18.0)"),
+            localized("Kaiser (β=22.0)")
+        ]
+    }
+
+    private var outputFormatTitles: [String] {
+        [
+            localized("32-bit Int (Default)"),
+            localized("32-bit Float")
+        ]
+    }
+
+    private var sharedPickerWidth: CGFloat {
+        let lang = languageManager.currentLanguage
+        if let cached = Self.cachedSharedPickerWidth[lang] {
+            return cached
+        }
+        let width = max(
+            StyledPopUpButton.fittingWidth(for: tapOptionTitles, usesMonospacedDigits: true),
+            StyledPopUpButton.fittingWidth(for: windowOptionTitles),
+            StyledPopUpButton.fittingWidth(for: outputFormatTitles)
+        )
+        Self.cachedSharedPickerWidth[lang] = width
+        return width
+    }
+
+    private var windowOptionIndexBinding: Binding<Int> {
+        let options = FilterWindowOption.allCases
+        return Binding(
+            get: { options.firstIndex(of: core.selectedWindowOption) ?? 0 },
+            set: { index in
+                if options.indices.contains(index) {
+                    core.selectedWindowOption = options[index]
+                }
+            }
+        )
+    }
+
+    private var outputFormatIndexBinding: Binding<Int> {
+        let options: [OutputFormatOption] = [.int32, .float32]
+        return Binding(
+            get: { options.firstIndex(of: core.selectedOutputFormat) ?? 0 },
+            set: { index in
+                if options.indices.contains(index) {
+                    core.selectedOutputFormat = options[index]
+                }
+            }
+        )
+    }
     
     private var startButtonTitle: String {
         if core.fileItems.count > 1 {
@@ -533,16 +825,15 @@ struct ContentView: View {
                 
                 Spacer()
                 
-                Picker("", selection: $core.selectedTapCountIndex) {
-                    Text("4,097 (2^12 + 1)").tag(0)
-                    Text("8,193 (2^13 + 1)").tag(1)
-                    Text("65,537 (2^16 + 1)").tag(2)
-                    Text("262,145 (2^18 + 1)").tag(3)
-                    Text("1,048,577 (2^20 + 1)").tag(4)
-                    Text("2,097,153 (2^21 + 1)").tag(5)
-                }
-                .pickerStyle(.menu)
-                .frame(width: 200)
+                StyledPopUpButton(
+                    items: tapOptionTitles,
+                    selection: $core.selectedTapCountIndex,
+                    buttonAlignment: .left,
+                    menuAlignment: .right,
+                    usesMonospacedDigits: true,
+                    compactMenuWidth: true,
+                    fixedWidth: sharedPickerWidth
+                )
                 .disabled(core.isProcessing)
             }
             .padding(.horizontal, 8)
@@ -555,17 +846,15 @@ struct ContentView: View {
                 
                 Spacer()
                 
-                Picker("", selection: $core.selectedWindowOption) {
-                    Text(localized("Hann (Default)")).tag(FilterWindowOption.hann)
-                    Text(localized("Kaiser (β=15.0)")).tag(FilterWindowOption.kaiser15)
-                    Text(localized("Kaiser (β=22.0)")).tag(FilterWindowOption.kaiser22)
-                }
-                .pickerStyle(.menu)
-                .frame(width: 200)
+                StyledPopUpButton(
+                    items: windowOptionTitles,
+                    selection: windowOptionIndexBinding,
+                    fixedWidth: sharedPickerWidth
+                )
                 .disabled(core.isProcessing)
             }
             .padding(.horizontal, 8)
-            .help(localized("Hann: standard / Kaiser β=15.0: ~-144 dB (~24-bit) / Kaiser β=22.0: ~-207 dB (~32-bit / FP32)"))
+            .help(localized("Hann: standard / Kaiser β=15.0: ~-144 dB (~24-bit) / Kaiser β=18.0: ~-171 dB (~28-bit) / Kaiser β=22.0: ~-207 dB (~32-bit / FP32)"))
             
             // Output format setting
             HStack {
@@ -575,36 +864,38 @@ struct ContentView: View {
                 
                 Spacer()
                 
-                Picker("", selection: $core.selectedOutputFormat) {
-                    Text(localized("32-bit Int (Default)")).tag(OutputFormatOption.int32)
-                    Text(localized("32-bit Float")).tag(OutputFormatOption.float32)
-                }
-                .pickerStyle(.menu)
-                .frame(width: 200)
+                StyledPopUpButton(
+                    items: outputFormatTitles,
+                    selection: outputFormatIndexBinding,
+                    fixedWidth: sharedPickerWidth
+                )
                 .disabled(core.isProcessing)
             }
             .padding(.horizontal, 8)
             
-            // Precision / speed mode setting
+            // Processing mode setting
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(localized("Precision / Speed:"))
+                    Text(localized("Processing Mode:"))
                         .font(.body)
                         .foregroundColor(.primary)
                     
                     Spacer()
                     
                     Picker("", selection: $core.selectedPrecisionMode) {
-                        Text("Ultimate (NTT 124bit, Fast)").tag(PrecisionMode.ultimate)
-                        Text("Ultra precision (64bit + 32bit, Slow)").tag(PrecisionMode.ultra)
-                        Text("Balanced (32bit + 32bit, Fast)").tag(PrecisionMode.balanced)
+                        Text("Default (Ultra precision, GPU, NTT)").tag(PrecisionMode.defaultGPU)
+                        Text("Compatible (Ultra precision, CPU, NTT)").tag(PrecisionMode.compatible)
+                        if !core.requiresNTTMode {
+                            Text("Conventional (High precision, GPU, Multiply-Accumulate)").tag(PrecisionMode.conventional)
+                        }
                     }
+                    .labelsHidden()
                     .pickerStyle(.menu)
-                    .frame(width: 240)
-                    .disabled(core.isProcessing || core.requiresNTTMode)
+                    .frame(width: 380, alignment: .trailing)
+                    .disabled(core.isProcessing)
                 }
                 if core.requiresNTTMode {
-                    Text(localized("Locked to Ultimate (NTT) because 24-bit / 32-bit WAV files are included"))
+                    Text(localized("Restricted to NTT mode (Default / Compatible) because 24-bit / 32-bit WAV files are included"))
                         .font(.caption)
                         .foregroundColor(.cyan)
                 }
@@ -630,11 +921,13 @@ struct ContentView: View {
                     Text(localized("256 (Segment: 2,048)")).tag(7)
                     Text(localized("512 (Segment: 4,096)")).tag(8)
                 }
+                .labelsHidden()
                 .pickerStyle(.menu)
-                .frame(width: 240) // Slightly wider to accommodate longer labels
-                .disabled(core.isProcessing || core.selectedPrecisionMode == .ultimate)
+                .id(languageManager.currentLanguage)
+                .frame(width: 240, alignment: .trailing)
+                .disabled(core.isProcessing || core.selectedPrecisionMode.usesNTT)
             }
-            .opacity(core.selectedPrecisionMode == .ultimate ? 0.45 : 1.0)
+            .opacity(core.selectedPrecisionMode.usesNTT ? 0.45 : 1.0)
             .padding(.horizontal, 8)
             
             // Adjacent track referencing (gapless processing) setting
@@ -766,7 +1059,7 @@ struct ContentView: View {
         .padding(.horizontal, 24)
         .padding(.top, 32)
         .padding(.bottom, 24)
-        .frame(width: 520)
+        .frame(width: 580)
         .fixedSize(horizontal: false, vertical: true)
         .background(
             ZStack {
@@ -814,6 +1107,9 @@ struct ContentView: View {
                 .frame(width: 0, height: 0)
             }
         )
+        .onChange(of: languageManager.currentLanguage) { _ in
+            core.refreshLocalizedMessages()
+        }
         .onDisappear {
             core.cancelOversampling()
         }
@@ -967,6 +1263,7 @@ struct ContentView: View {
 @main
 struct TrueOversampleApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @ObservedObject private var languageManager = LanguageManager.shared
 
     var body: some Scene {
         WindowGroup {
@@ -974,5 +1271,18 @@ struct TrueOversampleApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
+        .commands {
+            CommandGroup(after: .appSettings) {
+                Menu(localized("Language")) {
+                    Picker("", selection: $languageManager.currentLanguage) {
+                        ForEach(AppLanguage.allCases) { language in
+                            Text(language.displayName).tag(language)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+            }
+        }
     }
 }

@@ -21,6 +21,7 @@ extension Data {
 
 struct LoadedWavAudio {
     let inputBuffers: [MTLBuffer]
+    let cpuInputChannels: [[Int32]]
     let channels: Int
     let sampleRate: Double
     let frameCount: Int
@@ -159,7 +160,8 @@ enum WavAudioIO {
         return combined
     }
 
-    /// Reads a WAV file directly into GPU-shared MTLBuffers (with optional adjacent-track gapless padding and tail zero padding)
+    /// Reads a WAV file directly into GPU-shared MTLBuffers (or CPU Int32 arrays for CPU NTT mode),
+    /// with optional adjacent-track gapless padding and tail zero padding
     static func loadInputBuffers(
         inputUrl: URL,
         fileIndex: Int,
@@ -168,16 +170,17 @@ enum WavAudioIO {
         tapCount: Int,
         precisionMode: PrecisionMode,
         tailZeroPad: Int,
-        engine: FIRFilterEngine,
+        engine: FIRFilterEngine?,
         cancellationToken: CancellationToken
     ) throws -> LoadedWavAudio {
-        let useNTTInput32 = (precisionMode == .ultimate)
+        let useNTTInput32 = precisionMode.usesNTT
+        let useCPUInput = (engine == nil)
         let audioFile = try AVAudioFile(forReading: inputUrl, commonFormat: .pcmFormatInt32, interleaved: false)
         let fileAsbd = audioFile.fileFormat.streamDescription.pointee
         let fileRequiresNTT = ((fileAsbd.mFormatFlags & kLinearPCMFormatFlagIsFloat) != 0)
             || (fileAsbd.mBitsPerChannel > 16)
-        if fileRequiresNTT && precisionMode != .ultimate {
-            throw NSError(domain: "TrueOversample", code: 2, userInfo: [NSLocalizedDescriptionKey: localized("24-bit / 32-bit WAV files can only be processed in Ultimate (NTT) mode")])
+        if fileRequiresNTT && !precisionMode.usesNTT {
+            throw NSError(domain: "TrueOversample", code: 2, userInfo: [NSLocalizedDescriptionKey: localized("24-bit / 32-bit WAV files can only be processed in NTT mode (Default / Compatible)")])
         }
 
         let format = audioFile.processingFormat
@@ -225,17 +228,26 @@ enum WavAudioIO {
         let sampleStride = useNTTInput32 ? MemoryLayout<Int32>.stride : MemoryLayout<Int16>.stride
 
         var inputBuffers: [MTLBuffer] = []
-        inputBuffers.reserveCapacity(channels)
-        for _ in 0..<channels {
-            guard let buf = engine.makeSharedBuffer(byteLength: bufferCapacityFrames * sampleStride) else {
-                throw NSError(domain: "TrueOversample", code: 2, userInfo: [NSLocalizedDescriptionKey: localized("Failed to allocate GPU input buffer")])
+        var cpuInputChannels: [[Int32]] = []
+        if useCPUInput {
+            cpuInputChannels = (0..<channels).map { _ in [Int32](repeating: 0, count: bufferCapacityFrames) }
+        } else {
+            inputBuffers.reserveCapacity(channels)
+            for _ in 0..<channels {
+                guard let buf = engine?.makeSharedBuffer(byteLength: bufferCapacityFrames * sampleStride) else {
+                    throw NSError(domain: "TrueOversample", code: 2, userInfo: [NSLocalizedDescriptionKey: localized("Failed to allocate GPU input buffer")])
+                }
+                inputBuffers.append(buf)
             }
-            inputBuffers.append(buf)
         }
 
         // Write leading padding
         if leftPadCount > 0 {
-            if useNTTInput32 {
+            if useCPUInput {
+                for c in 0..<channels {
+                    cpuInputChannels[c].replaceSubrange(0..<leftPadCount, with: leftPadChannels[c])
+                }
+            } else if useNTTInput32 {
                 for c in 0..<channels {
                     let dst = inputBuffers[c].contents().bindMemory(to: Int32.self, capacity: bufferCapacityFrames)
                     leftPadChannels[c].withUnsafeBufferPointer { src in
@@ -274,7 +286,15 @@ enum WavAudioIO {
                 throw NSError(domain: "TrueOversample", code: 2, userInfo: [NSLocalizedDescriptionKey: localized("Failed to decode WAV file")])
             }
             let writeOffset = leftPadCount + actualFrames
-            if useNTTInput32 {
+            if useCPUInput {
+                for c in 0..<channels {
+                    cpuInputChannels[c].withUnsafeMutableBufferPointer { dst in
+                        if let base = dst.baseAddress {
+                            (base + writeOffset).update(from: int32Data[c], count: actual)
+                        }
+                    }
+                }
+            } else if useNTTInput32 {
                 for c in 0..<channels {
                     let dst = inputBuffers[c].contents().bindMemory(to: Int32.self, capacity: bufferCapacityFrames)
                     (dst + writeOffset).initialize(from: int32Data[c], count: actual)
@@ -300,7 +320,11 @@ enum WavAudioIO {
         // Write trailing padding and extra zero padding for Packed mode
         let rightPadOffset = leftPadCount + actualFrames
         if rightPadCount > 0 {
-            if useNTTInput32 {
+            if useCPUInput {
+                for c in 0..<channels {
+                    cpuInputChannels[c].replaceSubrange(rightPadOffset..<(rightPadOffset + rightPadCount), with: rightPadChannels[c])
+                }
+            } else if useNTTInput32 {
                 for c in 0..<channels {
                     let dst = inputBuffers[c].contents().bindMemory(to: Int32.self, capacity: bufferCapacityFrames)
                     rightPadChannels[c].withUnsafeBufferPointer { src in
@@ -319,7 +343,7 @@ enum WavAudioIO {
                 }
             }
         }
-        if tailZeroPad > 0 {
+        if tailZeroPad > 0 && !useCPUInput {
             let zeroOffset = rightPadOffset + rightPadCount
             for c in 0..<channels {
                 let dst = inputBuffers[c].contents().bindMemory(to: Int16.self, capacity: bufferCapacityFrames)
@@ -329,6 +353,7 @@ enum WavAudioIO {
 
         return LoadedWavAudio(
             inputBuffers: inputBuffers,
+            cpuInputChannels: cpuInputChannels,
             channels: channels,
             sampleRate: sampleRate,
             frameCount: actualFrames,

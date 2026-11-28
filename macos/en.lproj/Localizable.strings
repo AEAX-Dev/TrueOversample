@@ -9,11 +9,13 @@
 /* Window functions */
 "Hann" = "Hann";
 "Kaiser β=15.0" = "Kaiser β=15.0";
+"Kaiser β=18.0" = "Kaiser β=18.0";
 "Kaiser β=22.0" = "Kaiser β=22.0";
 "Hann (Default)" = "Hann (Default)";
 "Kaiser (β=15.0)" = "Kaiser (β=15.0)";
+"Kaiser (β=18.0)" = "Kaiser (β=18.0)";
 "Kaiser (β=22.0)" = "Kaiser (β=22.0)";
-"Hann: standard / Kaiser β=15.0: ~-144 dB (~24-bit) / Kaiser β=22.0: ~-207 dB (~32-bit / FP32)" = "Hann: standard / Kaiser β=15.0: ~-144 dB (~24-bit) / Kaiser β=22.0: ~-207 dB (~32-bit / FP32)";
+"Hann: standard / Kaiser β=15.0: ~-144 dB (~24-bit) / Kaiser β=18.0: ~-171 dB (~28-bit) / Kaiser β=22.0: ~-207 dB (~32-bit / FP32)" = "Hann: standard / Kaiser β=15.0: ~-144 dB (~24-bit) / Kaiser β=18.0: ~-171 dB (~28-bit) / Kaiser β=22.0: ~-207 dB (~32-bit / FP32)";
 
 /* Alerts & termination */
 "Oversampling is currently in progress. Aborting will cancel processing and delete incomplete output files." = "Oversampling is currently in progress. Aborting will cancel processing and delete incomplete output files.";
@@ -33,8 +35,9 @@
 "GPU filter processing failed (channel %ld)" = "GPU filter processing failed (channel %ld)";
 "Failed to allocate GPU NTT work buffer" = "Failed to allocate GPU NTT work buffer";
 "GPU NTT filter processing failed (channel %ld)" = "GPU NTT filter processing failed (channel %ld)";
+"CPU NTT filter processing failed (channel %ld)" = "CPU NTT filter processing failed (channel %ld)";
 "Failed to prepare filter coefficients" = "Failed to prepare filter coefficients";
-"24-bit / 32-bit WAV files can only be processed in Ultimate (NTT) mode" = "24-bit / 32-bit WAV files can only be processed in Ultimate (NTT) mode";
+"24-bit / 32-bit WAV files can only be processed in NTT mode (Default / Compatible)" = "24-bit / 32-bit WAV files can only be processed in NTT mode (Default / Compatible)";
 "Invalid WAV file sample rate" = "Invalid WAV file sample rate";
 "WAV file is empty" = "WAV file is empty";
 "Failed to allocate GPU input buffer" = "Failed to allocate GPU input buffer";
@@ -96,8 +99,8 @@
 "Output Format:" = "Output Format:";
 "32-bit Int (Default)" = "32-bit Int (Default)";
 "32-bit Float" = "32-bit Float";
-"Precision / Speed:" = "Precision / Speed:";
-"Locked to Ultimate (NTT) because 24-bit / 32-bit WAV files are included" = "Locked to Ultimate (NTT) because 24-bit / 32-bit WAV files are included";
+"Processing Mode:" = "Processing Mode:";
+"Restricted to NTT mode (Default / Compatible) because 24-bit / 32-bit WAV files are included" = "Restricted to NTT mode (Default / Compatible) because 24-bit / 32-bit WAV files are included";
 "Direct Sum Count:" = "Direct Sum Count:";
 "2 (Segment: 16 / Highest)" = "2 (Segment: 16 / Highest)";
 "4 (Segment: 32)" = "4 (Segment: 32)";
@@ -121,3 +124,6 @@
 "Move Up" = "Move Up";
 "Move Down" = "Move Down";
 "Remove from List" = "Remove from List";
+
+/* Menu */
+"Language" = "Language";
